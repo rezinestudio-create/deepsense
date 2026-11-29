@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -47,8 +47,11 @@
       <nav class="nav-menu">
         <button class="nav-tab active" data-target="home">Home</button>
         <button class="nav-tab" data-target="products">Products</button>
-        
+        <button class="nav-tab" data-target="status">Status</button>
+        <button class="nav-tab" data-target="reviews">Reviews</button>
+        <button class="nav-tab" data-target="guides">Guides</button>
         <button class="nav-tab" data-target="resell">Resell</button>
+        <button class="nav-tab" data-target="faq">FAQ</button>
       </nav>
 
       <!-- Right: Action Buttons -->
@@ -98,8 +101,11 @@
       <nav class="mobile-nav">
         <button class="mobile-nav-tab active" data-target="home">Home</button>
         <button class="mobile-nav-tab" data-target="products">Products</button>
-        
+        <button class="mobile-nav-tab" data-target="status">Status</button>
+        <button class="mobile-nav-tab" data-target="reviews">Reviews</button>
+        <button class="mobile-nav-tab" data-target="guides">Guides</button>
         <button class="mobile-nav-tab" data-target="resell">Resell</button>
+        <button class="mobile-nav-tab" data-target="faq">FAQ</button>
       </nav>
       <div class="mobile-actions">
         <button class="btn btn-secondary w-full" id="mobileOwnerPanelTrigger" onclick="openOwnerPortal()" style="border: 1px dashed rgba(255, 31, 56, 0.4); color: #ff475b;">Owner Console [F5]</button>
@@ -116,12 +122,55 @@
     <!-- TAB 1: HOME PAGE                                         -->
     <!-- ======================================================== -->
     <section class="tab-pane active" id="pane-home">
-      
+
+      <!-- Recently verified purchases (real fulfilled orders only) -->
+      <section class="just-bought-section" id="justBoughtSection" aria-label="Recently verified purchases">
+        <div class="container">
+          <div class="just-bought-head">
+            <span class="just-bought-live"><span class="pulse-dot red"></span> RECENTLY BOUGHT</span>
+            <span class="just-bought-note">Verified orders only &bull; 3D live switcher</span>
+          </div>
+          <div class="just-bought-track" id="justBoughtTrack">
+            <div class="just-bought-empty">No purchases have been verified yet.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Random product spotlight carousel (3D directional switcher) -->
+      <section class="spotlight-section" id="spotlightSection" aria-label="Random featured product">
+        <div class="container">
+          <div class="spotlight-head">
+            <span class="spotlight-eyebrow"><span class="pulse-dot red"></span> RANDOM PRODUCT SPOTLIGHT</span>
+            <div class="spotlight-head-actions">
+              <span class="spotlight-hint">Press arrows for 3D switch</span>
+              <button class="spotlight-shuffle-btn" id="spotlightShuffleBtn" type="button" title="Shuffle random product">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
+                <span>Shuffle</span>
+              </button>
+            </div>
+          </div>
+          <div class="spotlight-shell">
+            <button class="spotlight-arrow spotlight-arrow-prev" id="spotlightPrev" type="button" aria-label="Previous product">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+            <div class="spotlight-viewport" id="spotlightViewport">
+              <div class="spotlight-slide" id="spotlightSlide">
+                <div class="spotlight-empty">Loading random drops...</div>
+              </div>
+            </div>
+            <button class="spotlight-arrow spotlight-arrow-next" id="spotlightNext" type="button" aria-label="Next product">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+          </div>
+          <div class="spotlight-dots" id="spotlightDots"></div>
+        </div>
+      </section>
+
       <!-- Hero Section -->
       <section class="hero-section">
         <div class="container hero-container">
           
-          <div class="hero-container-split">
+          <div class="hero-container-split hero-split-3d">
             
             <!-- Left: High-Impact Typography & Actions -->
             <div class="hero-text-column">
@@ -135,12 +184,12 @@
               </div>
 
               <h1 class="hero-title hero-title-unique">
-                UNDETECTED <br>
-                <span class="gradient-text">SINCE 2025</span>
+                <span class="hero-title-main">UNDETECTED</span>
+                <span class="hero-title-sub gradient-text">SINCE 2025</span>
               </h1>
 
-              <p class="hero-subtitle" style="text-align: left; margin: 0 0 28px 0; max-width: 580px;">
-                Industry-leading private software designed for competitive gaming. Zero compromise on security, flawless streamproof overlays, and immediate key delivery via SellAuth.
+              <p class="hero-subtitle" style="text-align: left; margin: 0 0 28px 0; max-width: 900px;">
+                Industry-leading private software designed for competitive gaming. Zero compromise on security, flawless streamproof overlays, and owner-verified license key release.
               </p>
 
               <div class="hero-cta-group" style="justify-content: flex-start; margin-bottom: 35px;">
@@ -158,15 +207,15 @@
               </div>
 
               <!-- Trust Badges -->
-              <div class="hero-metrics" style="margin: 0; width: 100%; max-width: 580px;">
+              <div class="hero-metrics" style="margin: 0; width: 100%; max-width: 900px;">
                 <div class="metric-item">
                   <span class="metric-value">99.98%</span>
                   <span class="metric-label">Uptime Reliability</span>
                 </div>
                 <div class="metric-divider"></div>
                 <div class="metric-item">
-                  <span class="metric-value">&lt; 5s</span>
-                  <span class="metric-label">Automated Delivery</span>
+                  <span class="metric-value">100%</span>
+                  <span class="metric-label">Verified Delivery</span>
                 </div>
                 <div class="metric-divider"></div>
                 <div class="metric-item">
@@ -181,18 +230,33 @@
               </div>
             </div>
 
-            <!-- Right: Character Stage with Waving Skin and Wave Ripples -->
+            <!-- Right: Interactive 3D Hypervisor Core Showcase -->
             <div class="hero-showcase-column">
-              <div class="hero-character-stage">
-                <div class="hero-stage-backdrop">
-                  <div class="character-wave-ripple"></div>
-                  <div class="character-wave-ripple"></div>
-                  <div class="hero-radar-ring outer"></div>
-                  <div class="hero-radar-ring inner"></div>
-                  <div class="hero-stage-glow"></div>
+              <div class="hero-3d-stage" id="hero3dStage" aria-hidden="true">
+                <div class="hero-3d-glow"></div>
+                <div class="hero-orbit-ring orbit-1"></div>
+                <div class="hero-orbit-ring orbit-2"></div>
+                <div class="hero-3d-rig" id="hero3dRig">
+                  <div class="hypervisor-cube">
+                    <div class="cube-face face-front">
+                      <img src="logo.png" alt="" class="cube-logo">
+                      <span>RING-0</span>
+                    </div>
+                    <div class="cube-face face-back"><span>KERNEL</span></div>
+                    <div class="cube-face face-right"><span>UD 2026</span></div>
+                    <div class="cube-face face-left"><span>STREAMPROOF</span></div>
+                    <div class="cube-face face-top"><span>HYPERVISOR</span></div>
+                    <div class="cube-face face-bottom"><span>DEEPSENSE</span></div>
+                  </div>
                 </div>
-
-                
+                <div class="hero-3d-float-card float-top">
+                  <span class="status-indicator-dot online"></span>
+                  <span>EAC / VANGUARD / RICOCHET</span>
+                </div>
+                <div class="hero-3d-float-card float-bottom">
+                  <span class="float-accent">0%</span>
+                  <span>DETECTION RATE</span>
+                </div>
               </div>
             </div>
 
@@ -214,6 +278,7 @@
         </div>
       </section>
 
+      <!-- Recent verified purchases (real fulfilled orders only) -->
       <!-- Featured & Best Seller Section (Target for Scroll) -->
       <section class="section best-sellers-section" id="bestSellersAnchor">
         <div class="container">
@@ -257,8 +322,8 @@
               <div class="pillar-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
               </div>
-              <h3 class="pillar-title">Instant Automated Dispatch</h3>
-              <p class="pillar-desc">Integrated directly with SellAuth. As soon as payment confirms, license keys and private loader links are dispatched directly to your email.</p>
+              <h3 class="pillar-title">Verified Key Dispatch</h3>
+              <p class="pillar-desc">Every payment is checked before delivery. License keys and loader links are released only after an owner verifies your order - never automatically at checkout.</p>
             </div>
 
             <div class="pillar-card">
@@ -273,7 +338,7 @@
               <div class="pillar-icon">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
               </div>
-              <h3 class="pillar-title">Automated Invoice & Order Tracking</h3>
+              <h3 class="pillar-title">Live Order Status Tracking</h3>
               <p class="pillar-desc">Track all your past keys, order receipts, and status anytime right on the site through our integrated Customer Panel.</p>
             </div>
           </div>
@@ -323,19 +388,369 @@
 
 
     <!-- ======================================================== -->
-    <!-- TAB 4: STATUS PAGE                                       -->
+    <!-- TAB 3: STATUS PAGE                                       -->
     <!-- ======================================================== -->
-    
+    <section class="tab-pane" id="pane-status">
+      <div class="container section">
+        <div class="section-header">
+          <div class="section-tag">SYSTEM HEALTH &amp; ANTI-CHEAT TELEMETRY</div>
+          <h2 class="section-title">Live Service &amp; Build Status</h2>
+          <p class="section-subtitle">Real-time operational status of every private build, hypervisor driver, and checkout service.</p>
+        </div>
+
+        <div class="status-hero-card">
+          <div class="status-hero-main">
+            <span class="status-indicator-dot online"></span>
+            <div>
+              <strong>All systems operational</strong>
+              <span>No active detections reported. Every private build and delivery service is online.</span>
+            </div>
+          </div>
+          <div class="status-hero-actions">
+            <div class="status-hero-meta">
+              <span class="status-refresh-label">Last checked</span>
+              <span id="statusTimestamp">just now</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="refreshStatusBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="status-metrics-grid" style="margin-bottom: 24px;">
+          <div class="status-metric-card">
+            <span class="sm-label">Detection Rate (2025–2026)</span>
+            <span class="sm-value highlight">0.00%</span>
+            <span class="sm-sub">Isolated Ring-0 hypervisor builds</span>
+          </div>
+          <div class="status-metric-card">
+            <span class="sm-label">Global Uptime</span>
+            <span class="sm-value">99.98%</span>
+            <span class="sm-sub">Rolling 90-day telemetry window</span>
+          </div>
+          <div class="status-metric-card">
+            <span class="sm-label">Active Software Titles</span>
+            <span class="sm-value" id="statusActiveCount">8 Builds</span>
+            <span class="sm-sub">Synchronized live with Owner Console</span>
+          </div>
+        </div>
+
+        <!-- Per-Product Live Anti-Cheat Status Cards -->
+        <div class="status-section-label">PRIVATE BUILD TELEMETRY</div>
+        <div class="status-products-grid" id="statusProductsGrid" style="margin-bottom: 32px;">
+          <!-- Populated dynamically by storefront.js -->
+        </div>
+
+        <div class="status-section-label">INFRASTRUCTURE &amp; DELIVERY PIPELINE</div>
+        <div class="status-service-grid" id="statusServicesGrid">
+          <div class="status-service-card">
+            <div class="status-service-head"><span class="status-dot online"></span><span class="status-service-name">Storefront &amp; Checkout</span></div>
+            <p>Catalog browsing, cart and order creation are fully available.</p>
+            <span class="status-service-uptime">99.98% uptime</span>
+          </div>
+          <div class="status-service-card">
+            <div class="status-service-head"><span class="status-dot online"></span><span class="status-service-name">Key Delivery Pipeline</span></div>
+            <p>Owner-verified keys and loader links are dispatching normally.</p>
+            <span class="status-service-uptime">100% delivered</span>
+          </div>
+          <div class="status-service-card">
+            <div class="status-service-head"><span class="status-dot online"></span><span class="status-service-name">Loader &amp; Auth Servers</span></div>
+            <p>Loader authentication and update checks are responding fast.</p>
+            <span class="status-service-uptime">42ms average</span>
+          </div>
+          <div class="status-service-card">
+            <div class="status-service-head"><span class="status-dot online"></span><span class="status-service-name">Payment Gateways</span></div>
+            <p>Card, crypto and store balance payment methods are accepting orders.</p>
+            <span class="status-service-uptime">0 failed charges</span>
+          </div>
+          <div class="status-service-card">
+            <div class="status-service-head"><span class="status-dot online"></span><span class="status-service-name">Discord Support</span></div>
+            <p>Ticket queue is open with a 24/7 response window.</p>
+            <span class="status-service-uptime">~5 min replies</span>
+          </div>
+          <div class="status-service-card">
+            <div class="status-service-head"><span class="status-dot online"></span><span class="status-service-name">Customer Panel</span></div>
+            <p>Order lookup, balance checks and key history are online.</p>
+            <span class="status-service-uptime">99.97% uptime</span>
+          </div>
+        </div>
+
+        <div class="incident-history-card">
+          <div class="incident-header">
+            <div class="incident-badge-icon">&#10003;</div>
+            <div>
+              <div class="incident-title">No Recent Security Incidents</div>
+              <div class="incident-desc">All kernel drivers and hypervisor signatures passed continuous integrity verification across Fortnite, Valorant, CS2, Apex, Warzone, and Rust DMA.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="status-footnote">
+          <p>Something not working? Open a ticket in <a href="https://discord.gg/deepsense" target="_blank" rel="noopener noreferrer" class="text-orange">discord.gg/deepsense</a> and include your order ID.</p>
+        </div>
+      </div>
+    </section>
 
     <!-- ======================================================== -->
-    <!-- TAB 5: RESELL PAGE                                       -->
+    <!-- TAB 4: VERIFIED REVIEWS PAGE                             -->
+    <!-- ======================================================== -->
+    <section class="tab-pane" id="pane-reviews">
+      <div class="container section">
+        <div class="section-header">
+          <div class="section-tag">COMMUNITY FEEDBACK</div>
+          <h2 class="section-title">Verified Customer Vouches</h2>
+          <p class="section-subtitle">Real feedback from verified license holders across Discord tickets and repeat renewals.</p>
+        </div>
+
+        <div class="reviews-summary-bar">
+          <div class="reviews-score-box">
+            <strong class="reviews-big-score">4.97<span>/5</span></strong>
+            <div class="reviews-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+            <span class="reviews-count">Based on 640+ verified Discord vouches</span>
+          </div>
+          <div class="reviews-metrics-row">
+            <div class="review-stat-pill"><strong>99.4%</strong><span>Would Renew</span></div>
+            <div class="review-stat-pill"><strong>&lt; 4 min</strong><span>Avg Key Dispatch</span></div>
+            <div class="review-stat-pill"><strong>100%</strong><span>Streamproof Verified</span></div>
+          </div>
+          <a href="https://discord.gg/deepsense" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">View Live #vouches in Discord</a>
+        </div>
+
+        <div class="reviews-grid">
+          <article class="review-card" data-tilt="true">
+            <div class="review-card-top">
+              <div class="review-author">
+                <span class="review-avatar">KV</span>
+                <div>
+                  <strong>kyle_v9</strong>
+                  <span>Fortnite Private &bull; Lifetime</span>
+                </div>
+              </div>
+              <span class="review-verified-tag">&#10003; Verified Buyer</span>
+            </div>
+            <div class="review-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+            <p class="review-text">"Been on the Fortnite ring-0 build since last season. Aim smoothing feels completely legit in tournaments and OBS capture stays 100% clean."</p>
+            <div class="review-foot"><span>Paid with Crypto</span><span>2 days ago</span></div>
+          </article>
+
+          <article class="review-card" data-tilt="true">
+            <div class="review-card-top">
+              <div class="review-author">
+                <span class="review-avatar">AX</span>
+                <div>
+                  <strong>apex_jxn</strong>
+                  <span>Valorant Private &bull; 30 Days</span>
+                </div>
+              </div>
+              <span class="review-verified-tag">&#10003; Verified Buyer</span>
+            </div>
+            <div class="review-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+            <p class="review-text">"Support walked me through BIOS prep in under 5 minutes. Loader injected cleanly and Vanguard hasn't flinched once on Immortal grind."</p>
+            <div class="review-foot"><span>Paid with Customer Balance</span><span>4 days ago</span></div>
+          </article>
+
+          <article class="review-card" data-tilt="true">
+            <div class="review-card-top">
+              <div class="review-author">
+                <span class="review-avatar">DM</span>
+                <div>
+                  <strong>dma_operator</strong>
+                  <span>Custom DMA Firmware &bull; 1:1</span>
+                </div>
+              </div>
+              <span class="review-verified-tag">&#10003; Verified Buyer</span>
+            </div>
+            <div class="review-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+            <p class="review-text">"Flashed onto my 75T card cleanly. Passed PCIe config space checks out of the box and Rust DMA runs butter smooth at 240Hz."</p>
+            <div class="review-foot"><span>Paid with Litecoin</span><span>1 week ago</span></div>
+          </article>
+
+          <article class="review-card" data-tilt="true">
+            <div class="review-card-top">
+              <div class="review-author">
+                <span class="review-avatar">SZ</span>
+                <div>
+                  <strong>shroud_z</strong>
+                  <span>CS2 Kernel Private &bull; 30 Days</span>
+                </div>
+              </div>
+              <span class="review-verified-tag">&#10003; Verified Buyer</span>
+            </div>
+            <div class="review-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+            <p class="review-text">"RCS + sound ESP is insane for Premier. Got my key verified right after opening my ticket and saved 10% from the spin wheel."</p>
+            <div class="review-foot"><span>Paid with Card via Eneba</span><span>1 week ago</span></div>
+          </article>
+
+          <article class="review-card" data-tilt="true">
+            <div class="review-card-top">
+              <div class="review-author">
+                <span class="review-avatar">RN</span>
+                <div>
+                  <strong>ryzen_null</strong>
+                  <span>HWID Spoofer Pro &bull; Lifetime</span>
+                </div>
+              </div>
+              <span class="review-verified-tag">&#10003; Verified Buyer</span>
+            </div>
+            <div class="review-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+            <p class="review-text">"Cleared my motherboard and disk serials in one reboot without reinstalling Windows. Best investment on the storefront."</p>
+            <div class="review-foot"><span>Paid with Cash App</span><span>2 weeks ago</span></div>
+          </article>
+
+          <article class="review-card" data-tilt="true">
+            <div class="review-card-top">
+              <div class="review-author">
+                <span class="review-avatar">VX</span>
+                <div>
+                  <strong>vex_resell</strong>
+                  <span>Reseller Partner &bull; Batch Keys</span>
+                </div>
+              </div>
+              <span class="review-verified-tag">&#10003; Verified Reseller</span>
+            </div>
+            <div class="review-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
+            <p class="review-text">"Switched my server over to Deepsense keys last month. Margins are unbeatable and the Customer Panel makes tracking orders effortless."</p>
+            <div class="review-foot"><span>Reseller Tier 1</span><span>3 weeks ago</span></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 5: SETUP GUIDES PAGE                                 -->
+    <!-- ======================================================== -->
+    <section class="tab-pane" id="pane-guides">
+      <div class="container section">
+        <div class="section-header">
+          <div class="section-tag">ONBOARDING &amp; SETUP</div>
+          <h2 class="section-title">Loader &amp; Setup Guides</h2>
+          <p class="section-subtitle">Follow these four steps after your order is approved in the Customer Panel for a clean first launch.</p>
+        </div>
+
+        <div class="guides-grid">
+          <article class="guide-card" data-tilt="true">
+            <span class="guide-step-num">STEP 01</span>
+            <h3>Prepare Windows &amp; BIOS</h3>
+            <p>Ensure Windows 10/11 (22H2–24H2) is up to date, disable Secure Boot / Core Isolation (Memory Integrity), and pause third-party antivirus suites before running the loader.</p>
+            <ul class="guide-checklist">
+              <li>Windows Defender Real-Time Protection: Off</li>
+              <li>BIOS Virtualization (VT-x / SVM): Enabled</li>
+              <li>Secure Boot &amp; HVCI: Disabled</li>
+            </ul>
+          </article>
+
+          <article class="guide-card" data-tilt="true">
+            <span class="guide-step-num">STEP 02</span>
+            <h3>Retrieve Your Key &amp; Loader</h3>
+            <p>Once an owner approves your order, open the Customer Panel with your checkout email and password to copy your serial key and download the signed per-user loader.</p>
+            <ul class="guide-checklist">
+              <li>Unique randomized build per license</li>
+              <li>Never share your loader binary or key</li>
+              <li>Run loader from a clean folder as Admin</li>
+            </ul>
+          </article>
+
+          <article class="guide-card" data-tilt="true">
+            <span class="guide-step-num">STEP 03</span>
+            <h3>Activate &amp; Inject Ring-0</h3>
+            <p>Paste your license key into the loader console, wait for the Ring-0 hypervisor confirmation beep, then launch your game in Borderless Windowed mode for streamproof ESP.</p>
+            <ul class="guide-checklist">
+              <li>Press Insert / Home to toggle menu</li>
+              <li>Save configs directly in cloud slots</li>
+              <li>OBS / Discord Game Capture stays clean</li>
+            </ul>
+          </article>
+
+          <article class="guide-card" data-tilt="true">
+            <span class="guide-step-num">STEP 04</span>
+            <h3>HWID &amp; Support Safety</h3>
+            <p>Keys bind to your hardware profile on first activation. If you upgrade parts or need a reset, open a ticket in Discord with your Order ID for instant assistance.</p>
+            <ul class="guide-checklist">
+              <li>24/7 Discord ticket response (~5 min)</li>
+              <li>Free HWID reset for verified upgrades</li>
+              <li>Use Spoofer Pro before launching if flagged</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="faq-cta">
+          <p>Need live screen-share setup help? Our staff walks every verified buyer through setup in Discord.</p>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary nav-trigger" data-target="products">Browse Catalog</button>
+            <a href="https://discord.gg/deepsense" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Open Setup Ticket</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 5: FAQ PAGE                                          -->
+    <!-- ======================================================== -->
+    <section class="tab-pane" id="pane-faq">
+      <div class="container section">
+        <div class="section-header">
+          <div class="section-tag">NEED TO KNOW</div>
+          <h2 class="section-title">Frequently Asked Questions</h2>
+          <p class="section-subtitle">Everything about delivery, detection, payments and support — answered.</p>
+        </div>
+
+        <div class="faq-layout">
+          <div class="faq-column">
+            <details class="faq-item" open>
+              <summary>How fast is delivery?</summary>
+              <p>Orders are reviewed by an owner before keys are released. Most verified orders are delivered within minutes, and every key plus loader link appears in your Customer Panel automatically.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Is the software really undetected?</summary>
+              <p>Our builds run through a private ring-0 hypervisor with signatures randomized per customer. We monitor anti-cheat updates and push new builds as soon as they are verified.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Which games are supported?</summary>
+              <p>Fortnite, Valorant, Apex Legends, Call of Duty / Warzone, Rust DMA and CS2, plus HWID spoofers and DMA firmware. The full catalog is on the Products tab.</p>
+            </details>
+            <details class="faq-item">
+              <summary>What payment methods can I use?</summary>
+              <p>Card, crypto and store balance are available at checkout. The exact gateways currently enabled are shown on the payment step before you confirm the order.</p>
+            </details>
+          </div>
+
+          <div class="faq-column">
+            <details class="faq-item">
+              <summary>Where do I find my key after buying?</summary>
+              <p>Open the Customer Panel and sign in with the email and password used at checkout. Your keys, order status and balance are all listed there. You can also look up a single order by ID.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Do you offer refunds or replacements?</summary>
+              <p>If a key is invalid or delivery fails on our side, we replace it. Because software licenses are digital and delivered instantly, change-of-mind refunds are not offered.</p>
+            </details>
+            <details class="faq-item">
+              <summary>How does the spin wheel reward work?</summary>
+              <p>The wheel always awards a real 10% discount code, which is applied to your cart automatically. The other segments are just for fun and do not replace the guaranteed 10% reward.</p>
+            </details>
+            <details class="faq-item">
+              <summary>Can I become a reseller?</summary>
+              <p>Yes. Head to the Resell tab for wholesale margins, key-pool access and the application form. Approval usually happens within 24 hours in Discord.</p>
+            </details>
+          </div>
+        </div>
+
+        <div class="faq-cta">
+          <p>Still stuck? Our team replies fastest on Discord.</p>
+          <a href="https://discord.gg/deepsense" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Join Discord Support</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== -->
+    <!-- TAB 6: RESELL PAGE                                       -->
     <!-- ======================================================== -->
     <section class="tab-pane" id="pane-resell">
       <div class="container section">
         <div class="section-header">
           <div class="section-tag">WHOLESALE PARTNERSHIP</div>
           <h2 class="section-title">Deepsense Reseller Program</h2>
-          <p class="section-subtitle">Scale your storefront with our undetectable software builds, automated key generation, and aggressive wholesale margins.</p>
+          <p class="section-subtitle">Scale your storefront with our undetectable software builds, managed key stock, and aggressive wholesale margins.</p>
         </div>
 
         <!-- 3-Pillar Reseller Structure: Perks, Requirements, Application -->
@@ -359,7 +774,7 @@
                 <li>
                   <span class="check-icon">&#10003;</span>
                   <div>
-                    <strong>Automated SellAuth API Reseller Key Pool</strong>
+                    <strong>Managed Reseller Key Pool</strong>
                     <p>Generate keys instantly via your own SellAuth or Shoppy/Sellix integration or batch purchase.</p>
                   </div>
                 </li>
@@ -507,32 +922,99 @@
           </div>
           <div>
             <h3 class="modal-title">Customer Panel</h3>
-            <p class="modal-subtitle">Lookup your past purchases, license keys, and SellAuth invoices.</p>
+            <p class="modal-subtitle">Log in to see your orders, keys, and balance. Order ID lookup is still available in the other tab.</p>
           </div>
         </div>
         <button class="modal-close-btn" id="customerModalClose">&times;</button>
       </div>
 
       <div class="modal-body">
-        <form id="invoiceLookupForm" class="invoice-search-form">
-          <div class="input-with-button">
-            <input type="text" id="invoiceSearchQuery" placeholder="Enter checkout email or Invoice ID..." required>
-            <button type="submit" class="btn btn-primary" id="invoiceLookupBtn">Search</button>
-          </div>
-          <span class="input-hint">Search using the email address you specified during checkout.</span>
-        </form>
+        <div class="customer-tabs" role="tablist" aria-label="Customer Panel sections">
+          <button type="button" class="customer-tab-btn active" id="customerTabKeys" data-customer-tab="keys" role="tab" aria-selected="true">My Keys</button>
+          <button type="button" class="customer-tab-btn" id="customerTabLookup" data-customer-tab="lookup" role="tab" aria-selected="false">Balance &amp; Order Lookup</button>
+        </div>
 
-        <!-- Results Container -->
-        <div id="invoiceResultsContainer" class="invoice-results">
-          <div class="empty-state">
-            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <rect x="2" y="4" width="20" height="16" rx="2"></rect>
-              <line x1="6" y1="8" x2="10" y2="8"></line>
-              <line x1="6" y1="12" x2="18" y2="12"></line>
-              <line x1="6" y1="16" x2="14" y2="16"></line>
-            </svg>
-            <p>Enter your email or invoice number to fetch live invoices from SellAuth.</p>
+        <div id="customerPaneKeys" class="customer-tab-pane">
+        <section id="customerLoginSection" class="customer-login-section">
+          <form id="customerLoginForm" class="invoice-search-form customer-login-form">
+            <label style="display: block; font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 8px;">Log in to your account</label>
+            <div class="order-lookup-row">
+              <input type="email" id="customerLoginEmail" placeholder="Your email address" required autocomplete="email">
+              <input type="password" id="customerLoginPassword" placeholder="Password" required autocomplete="current-password">
+              <button type="submit" class="btn btn-primary" id="customerLoginBtn">Log In</button>
+            </div>
+            <div class="customer-login-feedback" id="customerLoginFeedback" style="display: none;"></div>
+            <button type="button" class="customer-claim-toggle" id="customerClaimToggle">Bought before passwords? Set one up &rarr;</button>
+          </form>
+
+          <form id="customerClaimForm" class="invoice-search-form customer-claim-form" style="display: none;">
+            <label style="display: block; font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 8px;">Set up your password</label>
+            <div class="order-lookup-row">
+              <input type="email" id="customerClaimEmail" placeholder="Checkout email" required autocomplete="email">
+              <input type="text" id="customerClaimOrderId" placeholder="Previous Order ID (DS-123456)" required>
+              <input type="password" id="customerClaimPassword" placeholder="New password (8+ characters)" minlength="8" maxlength="128" required autocomplete="new-password">
+              <button type="submit" class="btn btn-secondary" id="customerClaimBtn">Create Password</button>
+            </div>
+            <span class="input-hint">We confirm the Order ID belongs to this email before creating your account.</span>
+            <div class="customer-login-feedback" id="customerClaimFeedback" style="display: none;"></div>
+          </form>
+        </section>
+
+        <section id="customerAccountView" class="customer-account-view" style="display: none;">
+          <div class="customer-account-head">
+            <div>
+              <span class="customer-account-label">LOGGED IN AS</span>
+              <strong id="customerAccountEmail"></strong>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="customerLogoutBtn">Log Out</button>
           </div>
+          <div id="customerAccountBalance" class="customer-balance-card"></div>
+          <div class="customer-account-section-head">
+            <h4>My Keys</h4>
+            <button type="button" class="customer-login-toggle" id="customerRefreshOrdersBtn">Refresh</button>
+          </div>
+          <div id="customerAccountOrders" class="invoice-results"></div>
+          <details class="customer-password-box">
+            <summary>Change password</summary>
+            <form id="customerChangePasswordForm" class="customer-change-form">
+              <input type="password" id="customerCurrentPassword" placeholder="Current password" required autocomplete="current-password">
+              <input type="password" id="customerNewPassword" placeholder="New password (8+ characters)" minlength="8" maxlength="128" required autocomplete="new-password">
+              <button type="submit" class="btn btn-secondary btn-sm">Update Password</button>
+              <div class="customer-login-feedback" id="customerPasswordFeedback" style="display: none;"></div>
+            </form>
+          </details>
+        </section>
+        </div>
+
+        <div id="customerPaneLookup" class="customer-tab-pane" style="display: none;">
+        <form id="balanceLookupForm" class="invoice-search-form customer-balance-checker">
+          <label style="display: block; font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 8px;">Your Customer Balance</label>
+          <div class="order-lookup-row">
+            <input type="email" id="balanceLookupEmail" placeholder="Your email address" required>
+            <button type="submit" class="btn btn-secondary" id="balanceLookupBtn">Check Balance</button>
+          </div>
+          <span class="input-hint">Store credit is added by the owner only. It is used when you pay with Customer Balance.</span>
+        </form>
+        <div id="balanceLookupResults" class="invoice-results" style="margin-bottom: 24px;">
+          <div class="empty-state" style="padding: 18px;">
+            <p>Enter your email to see your available balance.</p>
+          </div>
+        </div>
+
+        <form id="orderLookupForm" class="invoice-search-form customer-order-checker">
+          <label style="display: block; font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 8px;">Check your license order</label>
+          <div class="order-lookup-row">
+            <input type="text" id="orderLookupId" placeholder="Order ID (DS-123456)" required>
+            <input type="email" id="orderLookupEmail" placeholder="Checkout email" required>
+            <button type="submit" class="btn btn-secondary" id="orderLookupBtn">Check Status</button>
+          </div>
+          <span class="input-hint">Your license keys appear here only after an owner verifies your payment.</span>
+        </form>
+        <div id="orderLookupResults" class="invoice-results">
+          <div class="empty-state">
+            <p>Enter your Order ID and checkout email to check your purchase.</p>
+          </div>
+        </div>
         </div>
       </div>
     </div>
@@ -589,7 +1071,7 @@
           <button class="btn btn-primary w-full btn-lg" id="cartCheckoutBtn">
             Proceed to Checkout
           </button>
-          <span class="checkout-guarantee">Instant automated delivery &bull; 256-bit encryption</span>
+          <span class="checkout-guarantee">Owner-verified delivery &bull; 256-bit encryption</span>
         </div>
       </div>
     </div>
@@ -618,7 +1100,7 @@
               <h2 class="checkout-title">Instant Checkout</h2>
               <span class="checkout-live-badge"><span class="pulse-dot"></span> Live Gateway</span>
             </div>
-            <p class="checkout-subtitle">Automated SellAuth fulfillment &bull; Instant key dispatch</p>
+            <p class="checkout-subtitle">Verified fulfillment &bull; Keys released after owner approval</p>
           </div>
         </div>
         <div class="checkout-header-right">
@@ -648,7 +1130,7 @@
           <span class="brand-name">DEEPSENSE</span>
         </div>
         <p class="footer-text">
-          Engineered for privacy, reliability, and precision performance. Built with custom low-level ring-0 kernel bypasses and automated key fulfillment.
+          Engineered for privacy, reliability, and precision performance. Built with custom low-level ring-0 kernel bypasses and owner-verified key fulfillment.
         </p>
         <span class="footer-copyright">&copy; 2026 Deepsense. All rights reserved.</span>
       </div>
@@ -658,8 +1140,11 @@
         <ul>
           <li><a href="#home" class="nav-trigger" data-target="home">Home</a></li>
           <li><a href="#products" class="nav-trigger" data-target="products">Products</a></li>
-          
+          <li><a href="#status" class="nav-trigger" data-target="status">Live Status</a></li>
+          <li><a href="#reviews" class="nav-trigger" data-target="reviews">Customer Vouches</a></li>
+          <li><a href="#guides" class="nav-trigger" data-target="guides">Setup Guides</a></li>
           <li><a href="#resell" class="nav-trigger" data-target="resell">Resell Program</a></li>
+          <li><a href="#faq" class="nav-trigger" data-target="faq">FAQ</a></li>
         </ul>
       </div>
 
@@ -787,6 +1272,14 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
           <span>Payment Methods</span>
         </button>
+        <button class="owner-tab-btn" data-tab="orders">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+          <span>Order Verification <span class="owner-orders-badge" id="ownerOrdersBadge">0</span></span>
+        </button>
+        <button class="owner-tab-btn" data-tab="balances">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="3"></rect><path d="M2 10h20"></path><circle cx="17" cy="15" r="1.5"></circle></svg>
+          <span>Customer Balances</span>
+        </button>
         <button class="owner-tab-btn" data-tab="security">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
           <span>Owner Security</span>
@@ -897,7 +1390,7 @@
           <div class="owner-actions-top">
             <div>
               <h3 style="font-size: 16px; font-weight: 700; color: #ffffff;">Key Inventory &amp; Stock Provisioning</h3>
-              <p style="font-size: 13px; color: #a1a1aa;">Deposit serial license keys. Keys are automatically dispatched to customers upon checkout.</p>
+              <p style="font-size: 13px; color: #a1a1aa;">Deposit serial license keys. Keys are removed from stock only when an owner approves an order.</p>
             </div>
           </div>
 
@@ -971,7 +1464,73 @@
           </form>
         </div>
 
-        <!-- ================= TAB 4: SECURITY & RESET ================= -->
+        <!-- ================= TAB 4: ORDER VERIFICATION ================= -->
+        <div class="owner-tab-pane" id="ownerPane-orders">
+          <div class="owner-actions-top">
+            <div>
+              <h3 style="font-size: 16px; font-weight: 700; color: #ffffff;">Purchase Verification Queue</h3>
+              <p style="font-size: 13px; color: #a1a1aa;">Confirm each payment in Discord, then approve to dispatch keys. Nothing is released automatically.</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="ownerRefreshOrdersBtn" type="button">Refresh Orders</button>
+          </div>
+
+          <div class="owner-orders-filter" id="ownerOrdersFilter">
+            <button type="button" class="order-filter-chip active" data-status="pending">Pending</button>
+            <button type="button" class="order-filter-chip" data-status="fulfilled">Fulfilled</button>
+            <button type="button" class="order-filter-chip" data-status="rejected">Rejected</button>
+            <button type="button" class="order-filter-chip" data-status="all">All</button>
+          </div>
+
+          <div id="ownerOrdersList" class="owner-orders-list">
+            <!-- Injected dynamically -->
+          </div>
+        </div>
+
+        <!-- ================= TAB 5: CUSTOMER BALANCES ================= -->
+        <div class="owner-tab-pane" id="ownerPane-balances">
+          <div class="owner-actions-top">
+            <div>
+              <h3 style="font-size: 16px; font-weight: 700; color: #ffffff;">Customer Store Credit</h3>
+              <p style="font-size: 13px; color: #a1a1aa;">Only the owner can add or set balances. Customers see their credit in the Customer Panel and at checkout; balance orders are charged when you approve them.</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="ownerRefreshBalancesBtn" type="button">Refresh Balances</button>
+          </div>
+
+          <div class="owner-balance-summary" id="ownerBalanceTotal">Loading total credit...</div>
+
+          <div class="owner-add-product-box" style="margin-bottom: 20px;">
+            <h4 style="font-size: 15px; font-weight: 700; margin-bottom: 12px; color: #ff3850;">Add or Set Customer Balance</h4>
+            <form id="ownerBalanceForm" class="owner-balance-form">
+              <div class="owner-form-grid">
+                <div class="form-group">
+                  <label for="balanceCustomerEmail">Customer email *</label>
+                  <input type="email" id="balanceCustomerEmail" required placeholder="customer@example.com">
+                </div>
+                <div class="form-group">
+                  <label for="balanceAmount">Amount (USD) *</label>
+                  <input type="number" id="balanceAmount" min="0" step="0.01" required placeholder="25.00">
+                </div>
+                <div class="form-group">
+                  <label for="balanceNote">Reason / note</label>
+                  <input type="text" id="balanceNote" maxlength="200" placeholder="e.g. Discord payment top-up">
+                </div>
+              </div>
+              <div class="owner-balance-actions">
+                <button type="submit" class="btn btn-primary btn-sm" data-balance-mode="credit">Add to Balance</button>
+                <button type="submit" class="btn btn-secondary btn-sm" data-balance-mode="set">Set Balance To</button>
+              </div>
+              <div class="owner-alert" id="balanceFormFeedback" style="display: none;"></div>
+            </form>
+          </div>
+
+          <h4 style="font-size: 14px; font-weight: 700; color: #ffffff; margin: 18px 0 10px;">Current Balances</h4>
+          <div id="ownerBalancesList" class="owner-balance-list">Loading balances...</div>
+
+          <h4 style="font-size: 14px; font-weight: 700; color: #ffffff; margin: 22px 0 10px;">Recent Balance Activity</h4>
+          <div id="ownerBalanceLedgerList" class="owner-balance-ledger">Loading activity...</div>
+        </div>
+
+        <!-- ================= TAB 6: SECURITY & RESET ================= -->
         <div class="owner-tab-pane" id="ownerPane-security">
           <div class="owner-security-grid">
             
@@ -1071,6 +1630,61 @@
       <div class="modal-footer owner-image-picker-footer">
         <button type="button" class="btn btn-secondary btn-sm" id="imagePickerCancelBtn">Cancel</button>
         <button type="button" class="btn btn-primary btn-sm" id="imagePickerSaveBtn">Use This Image</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================== -->
+  <!-- SPIN & WIN WHEEL                                         -->
+  <!-- ======================================================== -->
+  <button class="spin-fab" id="spinWheelTrigger" type="button" title="Spin the wheel for a discount">
+    <span class="spin-fab-icon">&#127873;</span>
+    <span>Spin &amp; Win</span>
+  </button>
+
+  <div class="modal-overlay wheel-overlay" id="spinWheelModal">
+    <div class="modal-container wheel-modal">
+      <div class="wheel-modal-head">
+        <div>
+          <span class="wheel-eyebrow">WELCOME REWARD</span>
+          <h3 class="wheel-title">Spin the Deepsense Wheel</h3>
+          <p class="wheel-subtitle">Every spin wins. Land on 10% off and it is applied to your cart instantly.</p>
+        </div>
+        <button class="modal-close-btn" id="spinWheelClose" type="button" aria-label="Close wheel">&times;</button>
+      </div>
+
+      <div class="wheel-stage" id="spinWheelStage">
+        <div class="wheel-pointer" id="spinWheelPointer" aria-hidden="true"></div>
+        <div class="wheel-outer" id="spinWheelOuter">
+          <div class="wheel-pegs" id="spinWheelPegs" aria-hidden="true"></div>
+          <div class="wheel-disc" id="spinWheelDisc">
+            <div class="wheel-label" style="--a: 22.5deg;"><span>10% OFF</span></div>
+            <div class="wheel-label" style="--a: 67.5deg;"><span>FREE PRODUCT</span></div>
+            <div class="wheel-label" style="--a: 112.5deg;"><span>5% OFF</span></div>
+            <div class="wheel-label" style="--a: 157.5deg;"><span>NOTHING</span></div>
+            <div class="wheel-label" style="--a: 202.5deg;"><span>15% OFF</span></div>
+            <div class="wheel-label" style="--a: 247.5deg;"><span>FREE KEY</span></div>
+            <div class="wheel-label" style="--a: 292.5deg;"><span>10% OFF</span></div>
+            <div class="wheel-label" style="--a: 337.5deg;"><span>MYSTERY GIFT</span></div>
+          </div>
+          <button class="wheel-hub" id="spinWheelBtn" type="button">
+            <span>SPIN</span>
+            <small>the wheel</small>
+          </button>
+        </div>
+      </div>
+
+      <div class="wheel-result" id="spinWheelResult" aria-live="polite">
+        <div class="wheel-result-badge">&#127881; 10% OFF UNLOCKED</div>
+        <p>Use code <strong>DEEPSENSE10</strong> at checkout — we already applied it to your cart.</p>
+        <div class="wheel-result-actions">
+          <button class="btn btn-primary btn-sm" id="spinWheelShopBtn" type="button">Claim &amp; Shop Now</button>
+        </div>
+      </div>
+
+      <div class="wheel-modal-foot">
+        <span class="wheel-foot-note">Guaranteed reward on every spin</span>
+        <button class="btn btn-secondary btn-sm" id="spinWheelDismiss" type="button">Maybe later</button>
       </div>
     </div>
   </div>

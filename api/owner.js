@@ -4,6 +4,7 @@ import {
   hashPassword,
   isEmailAllowed,
   json,
+  mutateState,
   ownerPayload,
   passwordFromRequest,
   readJson,
@@ -73,10 +74,12 @@ export async function POST(request) {
         return fail('Invalid key inventory.', 400);
       }
 
-      state.products = body.products;
-      state.payments = body.payments;
-      state.keys = body.keys;
-      state = await writeState(state);
+      state = await mutateState((current) => ({
+        ...current,
+        products: body.products,
+        payments: body.payments,
+        keys: body.keys
+      }));
 
       return json(ownerPayload(state));
     }
@@ -87,8 +90,10 @@ export async function POST(request) {
         return fail('New password must be at least 6 characters long.', 400);
       }
 
-      state.passwordHash = hashPassword(newPassword);
-      state = await writeState(state);
+      state = await mutateState((current) => ({
+        ...current,
+        passwordHash: hashPassword(newPassword)
+      }));
 
       return json(ownerPayload(state));
     }

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * DEEPSENSE - CLIENT STOREFRONT APPLICATION
  * Store ID: 207573
  * SellAuth API Integration & Interactive UI Engine
@@ -24,11 +24,46 @@
     products: null,
     payments: null,
     keys: {},
+    recentPurchases: [],
     updatedAt: null
   };
 
   // Kept in memory only - never persisted in localStorage or sessionStorage.
   let ownerPassword = '';
+
+  const DISCORD_URL = 'https://discord.gg/deepsense';
+
+  // Only store credit (added by the owner) skips the Discord ticket. Card
+  // payments now buy Eneba gift cards and confirm in Discord. Keep in sync
+  // with the server-side check in lib/store.js.
+  const INSTANT_GATEWAY_IDS = new Set(['BALANCE', 'CUSTOMER_BALANCE', 'STORE_BALANCE']);
+  const INSTANT_GATEWAY_WORDS = ['balance', 'store credit'];
+  const ENEBA_CARD_URL = 'https://www.eneba.com/apple-apple-gift-card-1-usd-key-united-states';
+
+  function isCardGateway(gateway) {
+    if (!gateway) return false;
+    const id = String(gateway.id || '').toUpperCase().trim();
+    if (id === 'STRIPE' || id === 'CARD' || id === 'CREDIT_CARD' || id === 'DEBIT_CARD') return true;
+    const name = String(gateway.name || '').toLowerCase();
+    return name.includes('card via eneba') || name.includes('credit / debit card');
+  }
+
+  function requiresDiscordGateway(gateway) {
+    if (!gateway) return false;
+    const id = String(gateway.id || '').toUpperCase().trim();
+    if (INSTANT_GATEWAY_IDS.has(id)) return false;
+    const name = String(gateway.name || '').toLowerCase();
+    return !INSTANT_GATEWAY_WORDS.some(word => name.includes(word));
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 
   // Catalog holds exclusively SellAuth shop products
   const DEFAULT_CATALOG = [
@@ -361,6 +396,24 @@
     bestSellersAnchor: document.getElementById('bestSellersAnchor'),
     featuredGrid: document.getElementById('featuredProductGrid'),
     fullGrid: document.getElementById('fullProductGrid'),
+    spotlightSection: document.getElementById('spotlightSection'),
+    spotlightViewport: document.getElementById('spotlightViewport'),
+    spotlightSlide: document.getElementById('spotlightSlide'),
+    spotlightDots: document.getElementById('spotlightDots'),
+    spotlightPrev: document.getElementById('spotlightPrev'),
+    spotlightNext: document.getElementById('spotlightNext'),
+    spotlightShuffleBtn: document.getElementById('spotlightShuffleBtn'),
+    spinWheelModal: document.getElementById('spinWheelModal'),
+    spinWheelOuter: document.getElementById('spinWheelOuter'),
+    spinWheelPegs: document.getElementById('spinWheelPegs'),
+    spinWheelPointer: document.getElementById('spinWheelPointer'),
+    spinWheelDisc: document.getElementById('spinWheelDisc'),
+    spinWheelBtn: document.getElementById('spinWheelBtn'),
+    spinWheelResult: document.getElementById('spinWheelResult'),
+    spinWheelShopBtn: document.getElementById('spinWheelShopBtn'),
+    spinWheelClose: document.getElementById('spinWheelClose'),
+    spinWheelDismiss: document.getElementById('spinWheelDismiss'),
+    spinWheelTrigger: document.getElementById('spinWheelTrigger'),
     categoryFilters: document.getElementById('categoryFilters'),
     searchInput: document.getElementById('productSearchInput'),
     cartTrigger: document.getElementById('cartTrigger'),
@@ -382,10 +435,6 @@
     footerCustomerPanelTrigger: document.getElementById('footerCustomerPanelTrigger'),
     customerModal: document.getElementById('customerModal'),
     customerModalClose: document.getElementById('customerModalClose'),
-    invoiceLookupForm: document.getElementById('invoiceLookupForm'),
-    invoiceSearchQuery: document.getElementById('invoiceSearchQuery'),
-    invoiceLookupBtn: document.getElementById('invoiceLookupBtn'),
-    invoiceResultsContainer: document.getElementById('invoiceResultsContainer'),
     resellerForm: document.getElementById('resellerForm'),
     resellSuccessMessage: document.getElementById('resellSuccessMessage'),
     resellAppId: document.getElementById('resellAppId'),
@@ -395,6 +444,7 @@
     statusProductsGrid: document.getElementById('statusProductsGrid'),
     statusServicesGrid: document.getElementById('statusServicesGrid'),
     statusTimestamp: document.getElementById('statusTimestamp'),
+    statusActiveCount: document.getElementById('statusActiveCount'),
     refreshStatusBtn: document.getElementById('refreshStatusBtn'),
     productModal: document.getElementById('productModal'),
     productModalClose: document.getElementById('productModalClose'),
@@ -409,6 +459,10 @@
   // Track selected variant per product card: productId -> variantId
   const selectedVariants = {};
 
+  // Customer account session (token only - never a password in browser storage)
+  const CUSTOMER_TOKEN_KEY = 'deepsense_customer_token';
+  let customerSession = null;
+
   // Initialize
   function init() {
     setupOwnerEngine();
@@ -416,9 +470,16 @@
     setupCart();
     setupModals();
     setupResellerForm();
+    setupSpotlight();
+    setupSpinWheel();
+    setupStatusControls();
+    setup3DTilt();
     loadProducts();
     updateCartUI();
     loadPublicStore();
+    startRecentPurchases();
+    startJustBoughtRotation();
+    restoreCustomerSession();
 
     // Keep open tabs in sync with changes made from the Owner Console.
     setInterval(loadPublicStore, 15000);
@@ -427,30 +488,62 @@
     });
   }
 
-  // 1. Navigation & Tab Switching
-  function setupNavigation() {
-    function switchTab(targetId) {
-      elements.panes.forEach(pane => {
-        pane.classList.remove('active');
-        if (pane.id === `pane-${targetId}`) {
-          pane.classList.add('active');
-        }
-      });
+  // 1. Navigation & 3D Tab Switching
+  const TAB_ORDER = ['home', 'products', 'status', 'reviews', 'guides', 'resell', 'faq'];
+  let activeTabId = 'home';
+  let tabTransitionTimer = null;
 
-      elements.tabs.forEach(tab => {
-        if (tab.dataset.target === targetId) {
-          tab.classList.add('active');
-        } else {
-          tab.classList.remove('active');
-        }
-      });
+  function switchTab(targetId) {
+    if (!targetId) return;
+    const nextPane = document.getElementById(`pane-${targetId}`);
+    if (!nextPane) return;
 
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (elements.mobileDrawer && elements.mobileDrawer.classList.contains('open')) {
-        elements.mobileDrawer.classList.remove('open');
-      }
+    const prevPane = document.getElementById(`pane-${activeTabId}`);
+    const prevIdx = TAB_ORDER.indexOf(activeTabId);
+    const nextIdx = TAB_ORDER.indexOf(targetId);
+    const isForward = prevIdx === -1 || nextIdx === -1 || nextIdx >= prevIdx;
+
+    if (tabTransitionTimer) {
+      clearTimeout(tabTransitionTimer);
+      tabTransitionTimer = null;
     }
 
+    elements.panes.forEach(pane => {
+      pane.classList.remove('active', 'tab-enter-next', 'tab-enter-prev', 'tab-leave-next', 'tab-leave-prev');
+    });
+
+    if (prevPane && prevPane !== nextPane) {
+      prevPane.classList.add(isForward ? 'tab-leave-next' : 'tab-leave-prev');
+      nextPane.classList.add('active', isForward ? 'tab-enter-next' : 'tab-enter-prev');
+      tabTransitionTimer = window.setTimeout(() => {
+        prevPane.classList.remove('tab-leave-next', 'tab-leave-prev');
+        nextPane.classList.remove('tab-enter-next', 'tab-enter-prev');
+      }, 460);
+    } else {
+      nextPane.classList.add('active');
+    }
+
+    activeTabId = targetId;
+
+    elements.tabs.forEach(tab => {
+      if (tab.dataset.target === targetId) {
+        tab.classList.add('active');
+      } else {
+        tab.classList.remove('active');
+      }
+    });
+
+    if (targetId === 'status') {
+      renderStatusSection();
+    }
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (elements.mobileDrawer && elements.mobileDrawer.classList.contains('open')) {
+      elements.mobileDrawer.classList.remove('open');
+    }
+  }
+
+  function setupNavigation() {
     elements.tabs.forEach(tab => {
       tab.addEventListener('click', () => {
         const target = tab.dataset.target;
@@ -501,6 +594,292 @@
     }
   }
 
+  // ========================================================
+  // RANDOM PRODUCT SPOTLIGHT (top-of-page carousel)
+  // ========================================================
+  const spotlight = {
+    order: [],
+    index: 0,
+    timer: null
+  };
+
+  function shuffleArray(list) {
+    const copy = list.slice();
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  function syncSpotlightOrder() {
+    const ids = state.products.map(p => String(p.id));
+    spotlight.order = spotlight.order.filter(id => ids.includes(id));
+    const missing = ids.filter(id => !spotlight.order.includes(id));
+    spotlight.order.push(...shuffleArray(missing));
+    if (spotlight.order.length === 0 && ids.length > 0) {
+      spotlight.order = shuffleArray(ids);
+    }
+    if (spotlight.index >= spotlight.order.length) spotlight.index = 0;
+  }
+
+  function spotlightProduct() {
+    syncSpotlightOrder();
+    if (spotlight.order.length === 0) return null;
+    const id = spotlight.order[spotlight.index];
+    return state.products.find(p => String(p.id) === id) || state.products[0] || null;
+  }
+
+  function renderSpotlight(direction = 0) {
+    if (!elements.spotlightSection || !elements.spotlightSlide) return;
+
+    const prod = spotlightProduct();
+    if (!prod) {
+      elements.spotlightSection.style.display = 'none';
+      return;
+    }
+    elements.spotlightSection.style.display = '';
+
+    // Spawn directional 3D outgoing ghost when switching between products
+    if (direction !== 0 && elements.spotlightViewport && elements.spotlightSlide.children.length > 0) {
+      elements.spotlightViewport.querySelectorAll('.spotlight-slide-ghost').forEach(el => el.remove());
+      const ghost = document.createElement('div');
+      ghost.className = `spotlight-slide-ghost ${direction > 0 ? 'dir-next' : 'dir-prev'}`;
+      ghost.innerHTML = elements.spotlightSlide.innerHTML;
+      elements.spotlightViewport.appendChild(ghost);
+      window.setTimeout(() => ghost.remove(), 440);
+    }
+
+    const img = getProductImage(prod);
+    const minPrice = (prod.variants && prod.variants.length > 0)
+      ? Math.min(...prod.variants.map(v => typeof v.price === 'number' ? v.price : parseFloat(v.price || 0)))
+      : parseFloat(prod.price || 8.60);
+    const desc = prod.desc || prod.description || 'Private build with streamproof visuals and owner-verified key delivery.';
+    const features = (prod.features || []).slice(0, 3);
+    const statusText = prod.status_text || prod.status || 'Undetected';
+    const statusColor = prod.status_color || '#10b981';
+
+    elements.spotlightSlide.classList.remove('dir-next', 'dir-prev');
+    void elements.spotlightSlide.offsetWidth;
+    if (direction !== 0) {
+      elements.spotlightSlide.classList.add(direction > 0 ? 'dir-next' : 'dir-prev');
+    }
+
+    elements.spotlightSlide.innerHTML = `
+      <div class="spotlight-card">
+        <div class="spotlight-media">
+          <img src="${escapeHtml(img)}" alt="${escapeHtml(prod.name)}" onerror="this.onerror=null; this.src='assets/fortnite.svg';">
+          <span class="spotlight-badge" style="color:${escapeHtml(statusColor)}; border-color:${escapeHtml(statusColor)}70;">
+            <span style="width:6px;height:6px;border-radius:50%;background:${escapeHtml(statusColor)};box-shadow:0 0 6px ${escapeHtml(statusColor)};"></span>
+            ${escapeHtml(statusText)}
+          </span>
+        </div>
+        <div class="spotlight-info">
+          <div class="spotlight-meta">
+            <span class="spotlight-cat">${escapeHtml(prod.category || 'Software')}</span>
+            <span class="spotlight-status"><i></i> In stock &amp; ready</span>
+          </div>
+          <h3 class="spotlight-title">${escapeHtml(prod.name)}</h3>
+          <p class="spotlight-desc">${escapeHtml(desc)}</p>
+          <div class="spotlight-features">
+            ${features.map(f => `<span class="spotlight-feature">${escapeHtml(f)}</span>`).join('') || '<span class="spotlight-feature">Instant key delivery</span>'}
+          </div>
+        </div>
+        <div class="spotlight-buy">
+          <span class="spotlight-starting">Starting at</span>
+          <strong class="spotlight-price"><span>$</span>${minPrice.toFixed(2)}</strong>
+          <button class="btn btn-primary btn-sm" type="button" data-spotlight-buy="${escapeHtml(prod.id)}">Buy Now</button>
+          <button class="btn btn-outline btn-sm" type="button" data-spotlight-view="${escapeHtml(prod.id)}">Details</button>
+        </div>
+      </div>
+    `;
+
+    elements.spotlightSlide.querySelectorAll('[data-spotlight-buy], [data-spotlight-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.spotlightBuy || btn.dataset.spotlightView;
+        const target = state.products.find(p => String(p.id) === String(id));
+        if (target) openProductModal(target.id);
+      });
+    });
+
+    if (elements.spotlightDots) {
+      elements.spotlightDots.innerHTML = spotlight.order.map((id, idx) => `
+        <button class="spotlight-dot ${idx === spotlight.index ? 'active' : ''}" type="button" data-spotlight-index="${idx}" aria-label="Show product ${idx + 1}"></button>
+      `).join('');
+      elements.spotlightDots.querySelectorAll('.spotlight-dot').forEach(dot => {
+        dot.addEventListener('click', () => {
+          const nextIdx = parseInt(dot.dataset.spotlightIndex, 10) || 0;
+          if (nextIdx === spotlight.index) return;
+          const dir = nextIdx > spotlight.index ? 1 : -1;
+          spotlight.index = nextIdx;
+          renderSpotlight(dir);
+          restartSpotlightTimer();
+        });
+      });
+    }
+  }
+
+  function moveSpotlight(direction) {
+    if (spotlight.order.length === 0) return;
+    const total = spotlight.order.length;
+    spotlight.index = (spotlight.index + direction + total) % total;
+    renderSpotlight(direction >= 0 ? 1 : -1);
+    restartSpotlightTimer();
+  }
+
+  function shuffleSpotlight() {
+    if (spotlight.order.length < 2) return;
+    const currentId = spotlight.order[spotlight.index];
+    const pool = spotlight.order.filter(id => id !== currentId);
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    spotlight.index = spotlight.order.indexOf(pick);
+    renderSpotlight(1);
+    restartSpotlightTimer();
+  }
+
+  function restartSpotlightTimer() {
+    if (spotlight.timer) clearInterval(spotlight.timer);
+    spotlight.timer = setInterval(() => {
+      if (spotlight.order.length < 2) return;
+      spotlight.index = (spotlight.index + 1) % spotlight.order.length;
+      renderSpotlight(1);
+    }, 6500);
+  }
+
+  function setupSpotlight() {
+    if (elements.spotlightPrev) {
+      elements.spotlightPrev.addEventListener('click', () => moveSpotlight(-1));
+    }
+    if (elements.spotlightNext) {
+      elements.spotlightNext.addEventListener('click', () => moveSpotlight(1));
+    }
+    if (elements.spotlightShuffleBtn) {
+      elements.spotlightShuffleBtn.addEventListener('click', shuffleSpotlight);
+    }
+    if (elements.spotlightSection) {
+      elements.spotlightSection.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft') moveSpotlight(-1);
+        else if (e.key === 'ArrowRight') moveSpotlight(1);
+      });
+    }
+    restartSpotlightTimer();
+  }
+
+  // ========================================================
+  // SPIN & WIN WHEEL (3D stage, always lands on 10% off)
+  // ========================================================
+  let wheelSpinning = false;
+  let wheelRotation = 0;
+
+  function buildWheelPegs() {
+    if (!elements.spinWheelPegs || elements.spinWheelPegs.childElementCount > 0) return;
+    const pegCount = 16;
+    const radius = 148;
+    for (let i = 0; i < pegCount; i++) {
+      const deg = (360 / pegCount) * i;
+      const peg = document.createElement('span');
+      peg.className = 'wheel-peg';
+      peg.style.transform = `rotate(${deg}deg) translateY(-${radius}px)`;
+      elements.spinWheelPegs.appendChild(peg);
+    }
+  }
+
+  function applyWheelReward() {
+    // Never downgrade a better promo the customer already has.
+    if ((state.discountRate || 0) < 0.10) {
+      state.appliedCoupon = 'DEEPSENSE10';
+      state.discountRate = 0.10;
+    }
+
+    if (elements.couponInput) elements.couponInput.value = state.appliedCoupon || 'DEEPSENSE10';
+    if (elements.couponMessage) {
+      elements.couponMessage.textContent = `Wheel reward applied: ${state.appliedCoupon || 'DEEPSENSE10'} — ${Math.round((state.discountRate || 0.10) * 100)}% off!`;
+      elements.couponMessage.className = 'coupon-msg success';
+    }
+
+    updateCartUI();
+  }
+
+  function openSpinWheel() {
+    if (!elements.spinWheelModal) return;
+    buildWheelPegs();
+    elements.spinWheelModal.classList.add('open');
+  }
+
+  function closeSpinWheel() {
+    if (!elements.spinWheelModal) return;
+    elements.spinWheelModal.classList.remove('open');
+  }
+
+  function spinWheel() {
+    if (wheelSpinning || !elements.spinWheelDisc) return;
+    wheelSpinning = true;
+
+    if (elements.spinWheelBtn) {
+      elements.spinWheelBtn.disabled = true;
+      elements.spinWheelBtn.innerHTML = '<span>...</span><small>spinning</small>';
+    }
+    if (elements.spinWheelOuter) elements.spinWheelOuter.classList.add('spinning');
+    if (elements.spinWheelPointer) elements.spinWheelPointer.classList.add('ticking');
+    if (elements.spinWheelResult) elements.spinWheelResult.classList.remove('show');
+
+    // Both segment 0 (center 22.5deg -> targetMod 337.5) and segment 6 (center 292.5deg -> targetMod 67.5)
+    // are labeled "10% OFF". Pick one so repeat spins feel fresh while always landing on 10% OFF.
+    const targets = [337.5, 67.5];
+    const targetMod = targets[Math.floor(Math.random() * targets.length)];
+    const delta = ((targetMod - (wheelRotation % 360)) + 360) % 360;
+    wheelRotation += 1800 + delta; // five full turns + exact alignment
+    elements.spinWheelDisc.style.transform = `rotate(${wheelRotation}deg)`;
+
+    window.setTimeout(() => {
+      wheelSpinning = false;
+      if (elements.spinWheelOuter) elements.spinWheelOuter.classList.remove('spinning');
+      if (elements.spinWheelPointer) elements.spinWheelPointer.classList.remove('ticking');
+      if (elements.spinWheelBtn) {
+        elements.spinWheelBtn.disabled = false;
+        elements.spinWheelBtn.innerHTML = '<span>10% OFF</span><small>spin again</small>';
+      }
+      if (elements.spinWheelResult) elements.spinWheelResult.classList.add('show');
+      applyWheelReward();
+      if (typeof showToast === 'function') {
+        showToast('You won 10% off! Code DEEPSENSE10 is applied to your cart.', '&#127881;');
+      }
+    }, 5600);
+  }
+
+  function setupSpinWheel() {
+    buildWheelPegs();
+    if (elements.spinWheelBtn) {
+      elements.spinWheelBtn.addEventListener('click', spinWheel);
+    }
+    if (elements.spinWheelTrigger) {
+      elements.spinWheelTrigger.addEventListener('click', openSpinWheel);
+    }
+    if (elements.spinWheelShopBtn) {
+      elements.spinWheelShopBtn.addEventListener('click', () => {
+        closeSpinWheel();
+        switchTab('products');
+      });
+    }
+    if (elements.spinWheelClose) {
+      elements.spinWheelClose.addEventListener('click', closeSpinWheel);
+    }
+    if (elements.spinWheelDismiss) {
+      elements.spinWheelDismiss.addEventListener('click', closeSpinWheel);
+    }
+    if (elements.spinWheelModal) {
+      elements.spinWheelModal.addEventListener('click', (e) => {
+        if (e.target === elements.spinWheelModal) closeSpinWheel();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeSpinWheel();
+    });
+
+    // Greet every visitor with the wheel shortly after loading in.
+    window.setTimeout(openSpinWheel, 850);
+  }
+
     // 2. Instant catalog renderer. Data comes from the shared store when available.
   function loadProducts() {
     const sharedProducts = getStoredCustomProducts();
@@ -537,6 +916,8 @@
     renderCategoryFilters();
     renderFeatured();
     renderCatalog();
+    renderSpotlight();
+    renderStatusSection();
   }
 
   // Render Dynamic Category Filters from SellAuth Products
@@ -781,7 +1162,7 @@
           <div class="v-specs-badges">
             <div class="v-spec-item">
               <span class="v-spec-icon">⚡</span>
-              <span>Instant Automated Key & Loader Delivery</span>
+              <span>Owner-Verified Key & Loader Delivery</span>
             </div>
             <div class="v-spec-item">
               <span class="v-spec-icon">🛡️</span>
@@ -1125,6 +1506,15 @@
     let selectedPaymentGateway = 'CASHAPP';
 
     function renderCheckoutView() {
+      resetOrderChecker();
+
+      const enabledGateways = getStoredPayments().filter(gateway => gateway && gateway.enabled);
+      if (!enabledGateways.some(gateway => gateway.id === selectedPaymentGateway)) {
+        selectedPaymentGateway = enabledGateways.length > 0 ? enabledGateways[0].id : '';
+      }
+      const selectedGateway = enabledGateways.find(gateway => gateway.id === selectedPaymentGateway) || null;
+      const needDiscord = requiresDiscordGateway(selectedGateway);
+
       const subtotal = checkoutItems.reduce((acc, it) => acc + (it.price * it.quantity), 0);
       const discount = subtotal * currentDiscountRate;
       const total = Math.max(0, subtotal - discount);
@@ -1180,11 +1570,20 @@
               </div>
             </div>
 
+            <!-- Available store credit (shown for Customer Balance) -->
+            <div class="checkout-balance-card" id="checkoutBalanceCard" style="display: none;">
+              <div class="checkout-balance-head">
+                <span>Customer Balance</span>
+                <button type="button" class="checkout-balance-refresh" id="checkoutBalanceRefresh">Refresh</button>
+              </div>
+              <div class="checkout-balance-body" id="checkoutBalanceBody"></div>
+            </div>
+
             <!-- Trust Perks -->
             <div class="checkout-perks-row">
               <div class="checkout-perk-item">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                <span>Automated SellAuth key & loader dispatch to delivery email</span>
+                <span>Keys released only after an owner verifies your payment</span>
               </div>
               <div class="checkout-perk-item">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
@@ -1210,39 +1609,67 @@
               </div>
 
               <div class="checkout-field">
-                <label class="checkout-label" for="coDiscord">
-                  <span>Discord Tag / Handle</span>
-                  <span style="color: var(--text-muted); font-size: 10px; font-weight: 500;">Optional</span>
+                <label class="checkout-label" for="coPassword">
+                  <span>Customer Panel Password</span>
+                  <span class="req">* New customers</span>
                 </label>
-                <input type="text" id="coDiscord" class="checkout-input" placeholder="e.g. username#0000 or @handle">
-                <span class="checkout-hint">Used for automated customer VIP role assignment in discord.gg/deepsense.</span>
+                <input type="password" id="coPassword" class="checkout-input" placeholder="At least 8 characters" minlength="8" maxlength="128" autocomplete="new-password">
+                <span class="checkout-hint" id="coPasswordHint">Choose a password to log in and see your orders and keys. Already registered? Your existing password stays the same.</span>
               </div>
 
-                            <!-- Payment Method Grid (Dynamic Owner Gateways) -->
+              <div class="checkout-field">
+                <label class="checkout-label" for="coDiscord">
+                  <span>Discord Tag / Handle</span>
+                  <span class="req" id="coDiscordReq" style="${needDiscord ? '' : 'display: none;'}">* Required</span>
+                </label>
+                <input type="text" id="coDiscord" class="checkout-input" placeholder="e.g. username#0000 or @handle" ${needDiscord ? 'required' : ''}>
+                <span class="checkout-hint" id="coDiscordHint">${needDiscord
+                  ? 'Required for this payment method. Join the Discord first - staff verifies your payment there.'
+                  : 'Optional. Used for customer VIP role assignment in discord.gg/deepsense.'}</span>
+              </div>
+
+              <div class="checkout-discord-gate" id="coDiscordGate" style="${needDiscord ? '' : 'display: none;'}">
+                <div class="checkout-discord-gate-title">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 9v4"></path><path d="M12 17h.01"></path><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path></svg>
+                  <span>Discord membership required</span>
+                </div>
+                <p id="coDiscordExplanation">
+                  ${isCardGateway(selectedGateway)
+                    ? `Buy enough <strong>$1 Apple Gift Card keys</strong> on Eneba to cover your order total, then open a ticket in <strong>discord.gg/deepsense</strong> with your Order ID and the gift card codes. An owner verifies before releasing keys.`
+                    : `<strong>${escapeHtml(selectedGateway ? selectedGateway.name : 'This gateway')}</strong> payments are
+                       verified manually. Join <strong>discord.gg/deepsense</strong>, open a ticket with your
+                       Order ID and payment proof, and an owner will release your license there.`}
+                </p>
+                <a href="${ENEBA_CARD_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" id="coEnebaBtn" style="${isCardGateway(selectedGateway) ? '' : 'display: none;'}">Buy Gift Card on Eneba &rarr;</a>
+                <a href="${DISCORD_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-discord btn-sm">Join Discord &rarr;</a>
+                <label class="checkout-discord-confirm">
+                  <input type="checkbox" id="coJoinedDiscord">
+                  <span>I have joined discord.gg/deepsense and will open a ticket to verify my payment.</span>
+                </label>
+              </div>
+
+              <!-- Payment Method Grid (Dynamic Owner Gateways) -->
               <div class="checkout-field">
                 <label class="checkout-label">
                   <span>Select Payment Gateway</span>
                   <span style="color: #10b981; font-size: 10px; font-weight: 700;">0% Fee</span>
                 </label>
                 <div class="checkout-methods-grid">
-                  ${(() => {
-                    const gws = getStoredPayments().filter(g => g.enabled);
-                    if (gws.length === 0) {
-                      return '<div style="color: #ef4444; font-size: 12px; padding: 10px;">No payment gateways currently enabled.</div>';
-                    }
-                    if (!gws.some(g => g.id === selectedPaymentGateway)) {
-                      selectedPaymentGateway = gws[0].id;
-                    }
-                    return gws.map(g => `
-                      <div class="payment-card ${selectedPaymentGateway === g.id ? 'active' : ''}" data-gateway="${g.id}">
-                        <div class="payment-card-top">
-                          <span class="payment-card-name">${g.name}</span>
-                          <span class="payment-card-indicator"></span>
-                        </div>
-                        <span class="payment-card-sub">${g.sub}</span>
-                      </div>
-                    `).join('');
-                  })()}
+                  ${enabledGateways.length === 0
+                    ? '<div class="checkout-no-gateways">No payment gateways are enabled. Contact support on Discord.</div>'
+                    : enabledGateways.map(gateway => {
+                        const discordNeeded = requiresDiscordGateway(gateway);
+                        return `
+                          <div class="payment-card ${selectedPaymentGateway === gateway.id ? 'active' : ''}" data-gateway="${escapeHtml(gateway.id)}">
+                            <div class="payment-card-top">
+                              <span class="payment-card-name">${escapeHtml(gateway.name)}</span>
+                              <span class="payment-card-indicator"></span>
+                            </div>
+                            <span class="payment-card-sub">${escapeHtml(gateway.sub || '')}</span>
+                            <span class="payment-card-tag ${discordNeeded ? 'discord' : 'instant'}">${discordNeeded ? 'Discord required' : 'No Discord needed'}</span>
+                          </div>
+                        `;
+                      }).join('')}
                 </div>
               </div>
 
@@ -1250,19 +1677,133 @@
               <div style="display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: #a1a1aa; line-height: 1.4;">
                 <input type="checkbox" id="coTerms" checked required style="margin-top: 2px; accent-color: var(--color-orange);">
                 <label for="coTerms" style="cursor: pointer;">
-                  I agree that digital keys are delivered immediately upon payment confirmation and non-refundable once activated.
+                  I understand my license key is held securely and released only after an owner verifies my payment, and that keys are non-refundable once activated.
                 </label>
               </div>
 
+              <div class="checkout-form-error" id="coFormError" style="display: none;"></div>
+
               <!-- CTA Submit -->
-              <button type="submit" class="checkout-cta-btn" id="coSubmitBtn">
+              <button type="submit" class="checkout-cta-btn" id="coSubmitBtn" ${enabledGateways.length === 0 ? 'disabled' : ''}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
                 <span>Complete Order &bull; Pay $${total.toFixed(2)} USD</span>
               </button>
+              <p class="checkout-verification-note">&#128274; Verification queue: no license key is ever dispatched automatically at checkout.</p>
             </form>
           </div>
         </div>
       `;
+
+      let checkoutBalance = null;
+      let balanceEmailTimer = null;
+
+      function checkoutTotalNow() {
+        const subtotal = checkoutItems.reduce((acc, it) => acc + it.price * it.quantity, 0);
+        return Math.max(0, subtotal - subtotal * currentDiscountRate);
+      }
+
+      function usesCustomerBalance() {
+        const id = String(selectedPaymentGateway || '').toUpperCase();
+        return id === 'BALANCE' || id === 'CUSTOMER_BALANCE' || id === 'STORE_BALANCE';
+      }
+
+      function paintCheckoutBalance() {
+        const body = document.getElementById('checkoutBalanceBody');
+        if (!body || !checkoutBalance) return;
+        const totalNow = checkoutTotalNow();
+        const enough = checkoutBalance.balance + 0.001 >= totalNow;
+        body.innerHTML = `
+          <div class="checkout-balance-row">
+            <span>Available balance</span>
+            <strong>$${checkoutBalance.balance.toFixed(2)} USD</strong>
+          </div>
+          <div class="checkout-balance-row">
+            <span>Order total</span>
+            <strong>$${totalNow.toFixed(2)} USD</strong>
+          </div>
+          <div class="checkout-balance-row ${enough ? 'enough' : 'short'}">
+            <span>${enough ? 'Balance after order' : 'Additional credit needed'}</span>
+            <strong>$${Math.abs(checkoutBalance.balance - totalNow).toFixed(2)} USD</strong>
+          </div>
+          ${enough ? '' : '<p class="checkout-balance-note">Only the owner can add credit. Contact support to top up your balance before ordering.</p>'}
+        `;
+      }
+
+      async function refreshCheckoutBalance() {
+        const card = document.getElementById('checkoutBalanceCard');
+        const body = document.getElementById('checkoutBalanceBody');
+        checkoutBalance = null;
+        if (!card || !body) return null;
+
+        if (!usesCustomerBalance()) {
+          card.style.display = 'none';
+          return null;
+        }
+        card.style.display = 'block';
+
+        const emailInput = document.getElementById('coEmail');
+        const email = ((emailInput && emailInput.value) || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          body.innerHTML = '<p class="checkout-balance-note">Enter your delivery email above to see your available balance.</p>';
+          return null;
+        }
+
+        body.innerHTML = '<p class="checkout-balance-note">Checking your balance...</p>';
+        try {
+          const data = await balanceApi('lookup', { email });
+          if (!document.getElementById('checkoutBalanceCard')) return null;
+          checkoutBalance = { email: data.email || email.toLowerCase(), balance: Number(data.balance) || 0 };
+          paintCheckoutBalance();
+          return checkoutBalance;
+        } catch (error) {
+          body.innerHTML = `<p class="checkout-balance-note" style="color: #ef4444;">${escapeHtml(error.message || 'Could not load your balance.')}</p>`;
+          return null;
+        }
+      }
+
+      const checkoutEmailInput = document.getElementById('coEmail');
+      if (checkoutEmailInput) {
+        checkoutEmailInput.addEventListener('input', () => {
+          if (!usesCustomerBalance()) return;
+          if (balanceEmailTimer) clearTimeout(balanceEmailTimer);
+          balanceEmailTimer = setTimeout(() => refreshCheckoutBalance(), 500);
+        });
+      }
+      const balanceRefreshBtn = document.getElementById('checkoutBalanceRefresh');
+      if (balanceRefreshBtn) balanceRefreshBtn.addEventListener('click', () => refreshCheckoutBalance());
+      refreshCheckoutBalance();
+
+      function syncDiscordGate() {
+        const gateway = enabledGateways.find(g => g.id === selectedPaymentGateway) || null;
+        const discordNeeded = requiresDiscordGateway(gateway);
+        const gate = document.getElementById('coDiscordGate');
+        const req = document.getElementById('coDiscordReq');
+        const hint = document.getElementById('coDiscordHint');
+        const discordInput = document.getElementById('coDiscord');
+        const joinedInput = document.getElementById('coJoinedDiscord');
+        const explanation = document.getElementById('coDiscordExplanation');
+        const enebaBtn = document.getElementById('coEnebaBtn');
+
+        if (explanation) {
+          explanation.innerHTML = isCardGateway(gateway)
+            ? 'Buy enough <strong>$1 Apple Gift Card keys</strong> on Eneba to cover your order total, then open a ticket in <strong>discord.gg/deepsense</strong> with your Order ID and the gift card codes. An owner verifies before releasing keys.'
+            : `<strong>${escapeHtml(gateway ? gateway.name : 'This gateway')}</strong> payments are verified manually. Join <strong>discord.gg/deepsense</strong>, open a ticket with your Order ID and payment proof, and an owner will release your license there.`;
+        }
+        if (enebaBtn) enebaBtn.style.display = isCardGateway(gateway) ? '' : 'none';
+
+        if (gate) gate.style.display = discordNeeded ? '' : 'none';
+        if (req) req.style.display = discordNeeded ? '' : 'none';
+        if (discordInput) {
+          discordInput.required = discordNeeded;
+          if (!discordNeeded) discordInput.value = '';
+        }
+        if (joinedInput && !discordNeeded) joinedInput.checked = false;
+        if (hint) {
+          hint.textContent = discordNeeded
+            ? 'Required for this payment method. Join the Discord first - staff verifies your payment there.'
+            : 'Optional. Used for customer VIP role assignment in discord.gg/deepsense.';
+        }
+      }
 
       // Gateway selection
       elements.checkoutModalBody.querySelectorAll('.payment-card').forEach(card => {
@@ -1270,6 +1811,8 @@
           selectedPaymentGateway = card.dataset.gateway;
           elements.checkoutModalBody.querySelectorAll('.payment-card').forEach(c => c.classList.remove('active'));
           card.classList.add('active');
+          syncDiscordGate();
+          refreshCheckoutBalance();
         });
       });
 
@@ -1304,301 +1847,122 @@
       if (form) {
         form.addEventListener('submit', async (e) => {
           e.preventDefault();
-          const email = document.getElementById('coEmail').value.trim();
-          const discord = document.getElementById('coDiscord').value.trim();
-          const submitBtn = document.getElementById('coSubmitBtn');
 
-          if (!email) {
-            alert('Please provide a valid delivery email.');
+          const emailInput = document.getElementById('coEmail');
+          const passwordInput = document.getElementById('coPassword');
+          const discordInput = document.getElementById('coDiscord');
+          const joinedInput = document.getElementById('coJoinedDiscord');
+          const termsInput = document.getElementById('coTerms');
+          const submitBtn = document.getElementById('coSubmitBtn');
+          const errorBox = document.getElementById('coFormError');
+
+          const email = ((emailInput && emailInput.value) || '').trim();
+          const password = ((passwordInput && passwordInput.value) || '');
+          const discord = ((discordInput && discordInput.value) || '').trim();
+          const gateway = enabledGateways.find(g => g.id === selectedPaymentGateway) || null;
+          const discordNeeded = requiresDiscordGateway(gateway);
+
+          function showFormError(message, focusTarget) {
+            if (errorBox) {
+              errorBox.textContent = message;
+              errorBox.style.display = 'block';
+            }
+            if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus();
+          }
+
+          if (errorBox) {
+            errorBox.textContent = '';
+            errorBox.style.display = 'none';
+          }
+
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            showFormError('Enter a valid delivery email address.', emailInput);
+            return;
+          }
+          if (password && (password.length < 8 || password.length > 128)) {
+            showFormError('Your Customer Panel password must be at least 8 characters.', passwordInput);
+            return;
+          }
+          if (!gateway) {
+            showFormError('Select a payment gateway to continue.');
+            return;
+          }
+          if (discordNeeded && !discord) {
+            showFormError('Enter your Discord handle - it is required for this payment method.', discordInput);
+            return;
+          }
+          if (discordNeeded && !(joinedInput && joinedInput.checked)) {
+            showFormError('Confirm that you joined the Discord before continuing.', joinedInput);
+            return;
+          }
+          if (termsInput && !termsInput.checked) {
+            showFormError('Accept the purchase terms to continue.', termsInput);
             return;
           }
 
-          submitBtn.disabled = true;
-          submitBtn.innerHTML = `
-            <svg class="animate-spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"></circle><path d="M12 2a10 10 0 0 1 10 10"></path></svg>
-            <span>Generating Official SellAuth Invoice...</span>
-          `;
+          const subtotalNow = checkoutItems.reduce((acc, it) => acc + it.price * it.quantity, 0);
+          const totalNow = Math.max(0, subtotalNow - subtotalNow * currentDiscountRate);
 
-
-          // Deepsense Owner Payment Routing & In-Stock Key Dispatch
-          try {
-            const allKeys = getStoredKeys();
-            const activePayments = getStoredPayments();
-            const currentGw = activePayments.find(g => g.id === selectedPaymentGateway) || activePayments[0] || { name: 'Direct Gateway', address: '$DeepsenseUD' };
-
-            // Dispatch keys for ordered items
-            const dispatchedKeys = [];
-            checkoutItems.forEach(it => {
-              const slot = `${it.productId}_${it.variantId}`;
-              if (allKeys[slot] && allKeys[slot].length > 0) {
-                for (let q = 0; q < it.quantity; q++) {
-                  if (allKeys[slot].length > 0) {
-                    dispatchedKeys.push({
-                      productName: it.productName,
-                      variantName: it.variantName,
-                      key: allKeys[slot].shift()
-                    });
-                  }
-                }
-              }
-            });
-            if (dispatchedKeys.length > 0 && ownerPassword) {
-              await saveStoredKeys(allKeys);
+          if (usesCustomerBalance()) {
+            const fresh = await refreshCheckoutBalance();
+            if (!fresh) {
+              showFormError('Could not verify your Customer Balance. Please refresh and try again.');
+              return;
             }
-
-            const invId = 'DS-' + Math.floor(100000 + Math.random() * 900000);
-            
-            let keysHTML = '';
-            if (dispatchedKeys.length > 0) {
-              keysHTML = `
-                <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 10px; padding: 14px; margin: 16px 0;">
-                  <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; color: #10b981; font-size: 13px; margin-bottom: 8px;">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                    <span>Instant License Key Dispatch (In-Stock Automated Fulfillment)</span>
-                  </div>
-                  ${dispatchedKeys.map(k => `
-                    <div style="display: flex; justify-content: space-between; align-items: center; background: #0c0c10; padding: 8px 12px; border-radius: 6px; margin-top: 6px; border: 1px solid rgba(255, 255, 255, 0.08);">
-                      <span style="font-size: 12px; color: #a1a1aa;">${k.productName} (${k.variantName})</span>
-                      <code style="color: #ff3850; font-weight: 800; font-family: var(--font-mono); font-size: 13px;">${k.key}</code>
-                    </div>
-                  `).join('')}
-                </div>
-              `;
-            } else {
-              keysHTML = `
-                <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 10px; padding: 14px; margin: 16px 0;">
-                  <div style="font-weight: 700; color: #f59e0b; font-size: 13px;">Key Allocation in Progress</div>
-                  <p style="font-size: 12px; color: #a1a1aa; margin-top: 4px;">License serial is being generated by the Deepsense kernel daemon and will be dispatched to <strong>${email}</strong> upon payment settlement.</p>
-                </div>
-              `;
+            if (fresh.balance + 0.001 < totalNow) {
+              showFormError(
+                `Your balance is $${fresh.balance.toFixed(2)} but this order totals $${totalNow.toFixed(2)}. Only the owner can add credit - contact support to top up.`
+              );
+              return;
             }
+          }
 
-            elements.checkoutModalBody.innerHTML = `
-              <div class="checkout-invoice-view" style="padding: 24px; animation: modalScale 0.25s ease forwards;">
-                <div class="invoice-halo-icon" style="width: 50px; height: 50px; border-radius: 50%; background: rgba(255, 31, 56, 0.15); border: 1px solid #ff1f38; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
-                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ff1f38" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-                </div>
-
-                <div style="text-align: center; margin-bottom: 20px;">
-                  <h3 style="font-size: 20px; font-weight: 800; color: #ffffff;">Order Initiated: ${invId}</h3>
-                  <p style="font-size: 13px; color: #a1a1aa;">Delivery Email: <strong style="color: #ffffff;">${email}</strong></p>
-                </div>
-
-                <div style="background: #111116; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 16px; margin-bottom: 16px;">
-                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                    <span style="font-size: 13px; color: #a1a1aa;">Payment Method:</span>
-                    <span style="font-weight: 700; color: #ffffff;">${currentGw.name}</span>
-                  </div>
-                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <span style="font-size: 13px; color: #a1a1aa;">Total Due:</span>
-                    <span style="font-size: 18px; font-weight: 800; color: #ff3850;">$${total.toFixed(2)} USD</span>
-                  </div>
-
-                  <div style="background: #09090c; border: 1px dashed rgba(255, 31, 56, 0.4); border-radius: 8px; padding: 12px; margin-top: 10px;">
-                    <div style="font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; margin-bottom: 4px;">Destination Account / Wallet:</div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                      <code style="font-size: 13px; color: #ffffff; word-break: break-all; font-family: var(--font-mono);">${currentGw.address}</code>
-                      <button class="btn btn-secondary btn-sm" id="copyDestAddrBtn" style="white-space: nowrap;">Copy</button>
-                    </div>
-                  </div>
-                </div>
-
-                ${keysHTML}
-
-                <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 20px;">
-                  <button class="btn btn-primary w-full btn-lg" id="confirmPaymentBtn">
-                    Confirm &amp; Download Private Loader
-                  </button>
-                  <p style="text-align: center; font-size: 12px; color: var(--text-muted);">
-                    Need support? Open a ticket in <a href="https://discord.gg/deepsense" target="_blank" style="color: #ff3850; text-decoration: underline;">discord.gg/deepsense</a>.
-                  </p>
-                </div>
-              </div>
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = `
+              <svg class="animate-spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"></circle><path d="M12 2a10 10 0 0 1 10 10"></path></svg>
+              <span>Creating your order...</span>
             `;
+          }
 
-            // Copy Destination Address
-            const copyBtn = document.getElementById('copyDestAddrBtn');
-            if (copyBtn) {
-              copyBtn.addEventListener('click', () => {
-                navigator.clipboard.writeText(currentGw.address).then(() => {
-                  copyBtn.textContent = 'Copied!';
-                  showToast('Destination address copied to clipboard.');
-                  setTimeout(() => copyBtn.textContent = 'Copy', 2000);
-                });
-              });
-            }
+          try {
+            const created = await orderApi('create', {
+              email,
+              password,
+              discord,
+              joinedDiscord: discordNeeded ? !!(joinedInput && joinedInput.checked) : false,
+              gatewayId: gateway.id,
+              gatewayName: gateway.name,
+              coupon: appliedCouponCode,
+              discountRate: currentDiscountRate,
+              items: checkoutItems.map(item => ({
+                productId: item.productId,
+                variantId: item.variantId,
+                productName: item.productName,
+                variantName: item.variantName,
+                quantity: item.quantity,
+                price: item.price
+              }))
+            });
 
-            const confirmBtn = document.getElementById('confirmPaymentBtn');
-            if (confirmBtn) {
-              confirmBtn.addEventListener('click', () => {
-                showToast('Private loader download package initiated.', '⬇️');
-                elements.checkoutModal.classList.remove('open');
-              });
-            }
-
-            // Clear Cart
             state.cart = [];
             saveCart();
             updateCartUI();
-            if (isOwnerAuthenticated()) renderOwnerDashboard();
-            return;
-          } catch (e) {
-            console.error('Order dispatch error:', e);
-          }
 
-          try {
-            const checkoutPayload = {
-              email: email,
-              coupon: appliedCouponCode || undefined,
-              discord: discord || undefined,
-              cart: checkoutItems.map(it => ({
-                productId: it.productId,
-                variantId: it.variantId,
-                quantity: it.quantity
-              }))
-            };
-
-            let invoiceData = null;
-
-            // 1. Try local/Vercel serverless /api/checkout
-            try {
-              const res = await fetch('/api/checkout', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(checkoutPayload)
-              });
-              if (res.ok) {
-                invoiceData = await res.json();
-              }
-            } catch (err) {}
-
-            // 2. Client fallback direct to SellAuth Checkout API
-            if (!invoiceData || !invoiceData.invoice_url) {
-              try {
-                const directRes = await fetch('https://api.sellauth.com/v1/shops/207573/checkout', {
-                  method: 'POST',
-                  headers: {
-                    'Authorization': 'Bearer 6342749|MFAy03lhFM6tAVnk4qGBQ4UqlC8IiDAZNWRZLixh29eab68c',
-                    'Content-Type': 'application/json'
-                  },
-                  body: JSON.stringify({
-                    email: email,
-                    coupon: appliedCouponCode || undefined,
-                    cart: checkoutPayload.cart
-                  })
-                });
-                if (directRes.ok) {
-                  invoiceData = await directRes.json();
-                }
-              } catch (directErr) {
-                console.warn('Direct SellAuth checkout error:', directErr);
-              }
-            }
-
-            if (invoiceData && (invoiceData.invoice_url || invoiceData.url)) {
-              const invUrl = invoiceData.invoice_url || invoiceData.url;
-              const invId = invoiceData.invoice_id || Math.floor(10000000 + Math.random() * 9000000);
-
-              // Render Success & Payment screen
-              elements.checkoutModalBody.innerHTML = `
-                <div class="checkout-invoice-view">
-                  <div class="invoice-halo-icon">
-                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-                      <polyline points="22 4 12 14.01 9 11.01"></polyline>
-                    </svg>
-                  </div>
-
-                  <h3 class="invoice-view-title">Invoice #${invId} Created</h3>
-                  <p class="invoice-view-desc">
-                    Your order invoice is generated on SellAuth. Complete payment through the official gateway below to trigger instant automated license dispatch to <strong>${email}</strong>.
-                  </p>
-
-                  <div class="invoice-badge-box">
-                    <div class="invoice-badge-row">
-                      <span>Invoice Status</span>
-                      <span style="color: #f59e0b; display: inline-flex; align-items: center; gap: 6px;">
-                        <span class="pulse-dot" style="background: #f59e0b;"></span> Awaiting Payment
-                      </span>
-                    </div>
-                    <div class="invoice-badge-row">
-                      <span>Selected Items</span>
-                      <span>${checkoutItems.map(i => `${i.quantity}x ${i.productName} (${i.variantName})`).join(', ')}</span>
-                    </div>
-                    <div class="invoice-badge-row">
-                      <span>Total Due</span>
-                      <span style="color: var(--color-orange); font-size: 16px;">$${total.toFixed(2)} USD</span>
-                    </div>
-                    <div class="invoice-badge-row">
-                      <span>Delivery Target</span>
-                      <span style="font-family: var(--font-mono); font-size: 12px;">${email}</span>
-                    </div>
-                  </div>
-
-                  <div class="invoice-actions-group">
-                    <a href="${invUrl}" target="_blank" rel="noopener noreferrer" class="invoice-pay-btn">
-                      <span>Pay Now via Secure Gateway</span>
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
-                    </a>
-
-                    <button class="invoice-secondary-btn" id="checkPaymentStatusBtn" type="button">
-                      Verify Payment & Status
-                    </button>
-                    <div id="paymentStatusFeedback" style="font-size: 12px; color: var(--text-muted); min-height: 16px;"></div>
-                  </div>
-
-                  <div style="font-size: 12px; color: var(--text-muted); margin-top: 10px;">
-                    Need help with your invoice? Join <a href="https://discord.gg/deepsense" target="_blank" style="color: var(--color-orange); text-decoration: underline;">discord.gg/deepsense</a> for 24/7 ticket support.
-                  </div>
-                </div>
+            renderOrderVerification(created.order, gateway, {
+              email,
+              discord,
+              total: (created.order && Number(created.order.total)) || totalNow
+            });
+          } catch (error) {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.innerHTML = `
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                <span>Complete Order &bull; Pay $${totalNow.toFixed(2)} USD</span>
               `;
-
-              // Clear cart if items matched cart
-              state.cart = [];
-              saveCart();
-              updateCartUI();
-
-              // Status Checker button
-              const statusBtn = document.getElementById('checkPaymentStatusBtn');
-              const statusFeedback = document.getElementById('paymentStatusFeedback');
-              if (statusBtn) {
-                statusBtn.addEventListener('click', async () => {
-                  statusBtn.disabled = true;
-                  statusFeedback.style.color = 'var(--text-muted)';
-                  statusFeedback.textContent = 'Querying SellAuth blockchain & gateway status...';
-
-                  try {
-                    const invCheck = await fetch('/api/invoices/lookup', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ query: String(invId) })
-                    });
-                    const invJson = await invCheck.json();
-                    const found = (invJson.invoices && invJson.invoices[0]) ? invJson.invoices[0] : null;
-
-                    if (found && found.status === 'completed') {
-                      statusFeedback.style.color = '#10b981';
-                      statusFeedback.textContent = 'Payment CONFIRMED! Your key has been dispatched to your email.';
-                    } else {
-                      statusFeedback.style.color = '#f59e0b';
-                      statusFeedback.textContent = 'Payment still pending gateway confirmation. Click "Pay Now" to complete payment.';
-                    }
-                  } catch (e) {
-                    statusFeedback.textContent = 'Checking SellAuth... If you just sent payment, please allow 1-2 minutes for confirmations.';
-                  }
-                  statusBtn.disabled = false;
-                });
-              }
-            } else {
-              throw new Error((invoiceData && (invoiceData.error || invoiceData.message)) || 'Unable to initialize SellAuth invoice');
             }
-          } catch (checkoutErr) {
-            alert('Checkout initialization error: ' + checkoutErr.message);
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = `
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-              <span>Complete Order &bull; Pay $${total.toFixed(2)} USD</span>
-            `;
+            showFormError(error.message || 'Could not create your order. Please try again.');
           }
         });
       }
@@ -1608,11 +1972,391 @@
     elements.checkoutModal.classList.add('open');
   }
 
-  // 5. Customer Panel & Invoices Lookup
+  // ---------------------------------------------------------------------------
+  // PURCHASE VERIFICATION CHECKER
+  // Orders start as Pending. No key is dispatched by the browser: an owner
+  // verifies the payment in the Owner Console, which is the only place keys
+  // are removed from stock and attached to the order.
+  // ---------------------------------------------------------------------------
+  let activeOrderId = '';
+  let activeOrderEmail = '';
+  let activeOrderStatus = '';
+  let activeOrderAddress = '';
+  let orderPollTimer = null;
+
+  function stopOrderPolling() {
+    if (orderPollTimer) {
+      clearInterval(orderPollTimer);
+      orderPollTimer = null;
+    }
+  }
+
+  function resetOrderChecker() {
+    stopOrderPolling();
+    activeOrderId = '';
+    activeOrderEmail = '';
+    activeOrderStatus = '';
+    activeOrderAddress = '';
+  }
+
+  function orderStatusMeta(status) {
+    if (status === 'fulfilled') return { label: 'Verified & Dispatched', color: '#10b981' };
+    if (status === 'rejected') return { label: 'Rejected', color: '#ef4444' };
+    return { label: 'Pending Verification', color: '#f59e0b' };
+  }
+
+  function renderOrderKeys(keys) {
+    if (!Array.isArray(keys) || keys.length === 0) return '';
+    return `
+      <div class="order-keys-card">
+        <div class="order-keys-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          <span>Verified keys released by the owner</span>
+        </div>
+        ${keys.map(item => `
+          <div class="order-key-row">
+            <span>${escapeHtml(item.productName)} (${escapeHtml(item.variantName)})</span>
+            <code>${escapeHtml(item.key)}</code>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function renderCustomerOrderResult(container, order) {
+    if (!container || !order) return;
+    const meta = orderStatusMeta(order.status);
+    const items = Array.isArray(order.items) ? order.items : [];
+    const keysHTML = order.status === 'fulfilled'
+      ? renderOrderKeys(order.delivery && order.delivery.keys)
+      : '<div class="order-mini-row"><span>License keys are held until an owner verifies payment.</span></div>';
+
+    container.innerHTML = `
+      <div class="customer-order-result">
+        <div class="customer-order-title">
+          <strong>Order ${escapeHtml(order.id)}</strong>
+          <span class="order-status-pill" style="color: ${meta.color}; border-color: ${meta.color}66; background: ${meta.color}18;">${meta.label}</span>
+        </div>
+        <div class="order-mini-row"><span>Payment method</span><strong>${escapeHtml(order.gatewayName || 'Gateway')}</strong></div>
+        <div class="order-mini-row"><span>Discord verification</span><strong>${order.requiresDiscord ? 'Required' : 'Not required'}</strong></div>
+        <div class="order-mini-row"><span>Total</span><strong>$${(Number(order.total) || 0).toFixed(2)} USD</strong></div>
+        <div class="order-mini-row"><span>Items</span><strong>${items.map(item => `${escapeHtml(item.quantity)}x ${escapeHtml(item.productName)} (${escapeHtml(item.variantName)})`).join(', ')}</strong></div>
+        ${order.status === 'pending' && isCardGateway({ id: order.gatewayId, name: order.gatewayName }) ? `
+          <div class="order-pay-note discord">
+            <strong>Buy on Eneba, then confirm in a ticket</strong>
+            <span>Purchase $${(Number(order.total) || 0).toFixed(2)} worth of $1 Apple Gift Card keys on Eneba, then open a ticket with Order ID <code>${escapeHtml(order.id)}</code> and the codes.</span>
+            <a href="${ENEBA_CARD_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Open Eneba Gift Card Page &rarr;</a>
+          </div>
+        ` : ''}
+        ${order.rejectionReason ? `<div class="order-reject-note"><span>${escapeHtml(order.rejectionReason)}</span></div>` : ''}
+        ${keysHTML}
+      </div>
+    `;
+  }
+
+  function activateCustomerTab(which) {
+    const showKeys = which !== 'lookup';
+    const keysPane = document.getElementById('customerPaneKeys');
+    const lookupPane = document.getElementById('customerPaneLookup');
+    if (keysPane) keysPane.style.display = showKeys ? '' : 'none';
+    if (lookupPane) lookupPane.style.display = showKeys ? 'none' : '';
+
+    for (const [id, active] of [['customerTabKeys', showKeys], ['customerTabLookup', !showKeys]]) {
+      const button = document.getElementById(id);
+      if (!button) continue;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  }
+
+  // logged-in Customer Panel: account view + "My Keys" orders
+  function renderCustomerAccount() {
+    const section = document.getElementById('customerLoginSection');
+    const view = document.getElementById('customerAccountView');
+    if (!section || !view) return;
+
+    if (!customerSession || !customerSession.token) {
+      section.style.display = '';
+      view.style.display = 'none';
+      return;
+    }
+
+    section.style.display = 'none';
+    view.style.display = '';
+    const emailEl = document.getElementById('customerAccountEmail');
+    if (emailEl) emailEl.textContent = customerSession.email;
+
+    const balanceBox = document.getElementById('customerAccountBalance');
+    if (balanceBox) {
+      balanceBox.innerHTML = '<div class="customer-balance-top"><span>Checking balance...</span></div>';
+      balanceApi('lookup', { email: customerSession.email })
+        .then(data => {
+          if (!customerSession || !document.getElementById('customerAccountBalance')) return;
+          const box = document.getElementById('customerAccountBalance');
+          box.innerHTML = `
+            <div class="customer-balance-top">
+              <span>Available Customer Balance</span>
+              <strong>$${(Number(data.balance) || 0).toFixed(2)} USD</strong>
+            </div>
+            <div class="customer-balance-foot">Credit is added by the owner only and is used when you pay with Customer Balance.</div>
+          `;
+        })
+        .catch(() => {
+          const box = document.getElementById('customerAccountBalance');
+          if (box) box.innerHTML = '<div class="customer-balance-note">Balance is temporarily unavailable.</div>';
+        });
+    }
+
+    const ordersBox = document.getElementById('customerAccountOrders');
+    if (ordersBox) {
+      const orders = Array.isArray(customerSession.orders) ? customerSession.orders : [];
+      ordersBox.innerHTML = orders.length === 0
+        ? '<div class="empty-state"><p>You have no orders yet. Keys appear here only after an owner approves your payment.</p></div>'
+        : orders.map(order => `
+            <div class="customer-account-order">
+              <div class="customer-account-order-head">
+                <strong>Order ${escapeHtml(order.id)}</strong>
+                <span class="order-status-pill" style="color: ${orderStatusMeta(order.status).color}; border-color: ${orderStatusMeta(order.status).color}66; background: ${orderStatusMeta(order.status).color}18;">${escapeHtml(order.statusLabel || orderStatusMeta(order.status).label)}</span>
+              </div>
+              ${renderCustomerOrderResultHTML(order)}
+            </div>
+          `).join('');
+    }
+  }
+
+  // Same order card as the public lookup, without replacing the page container.
+  function renderCustomerOrderResultHTML(order) {
+    const meta = orderStatusMeta(order.status);
+    const items = Array.isArray(order.items) ? order.items : [];
+    const keysHTML = order.status === 'fulfilled'
+      ? renderOrderKeys(order.delivery && order.delivery.keys)
+      : '<div class="order-mini-row"><span>License keys are held until an owner verifies payment.</span></div>';
+    return `
+      <div class="order-mini-row"><span>Payment method</span><strong>${escapeHtml(order.gatewayName || 'Gateway')}</strong></div>
+      <div class="order-mini-row"><span>Total</span><strong>$${(Number(order.total) || 0).toFixed(2)} USD</strong></div>
+      <div class="order-mini-row"><span>Items</span><strong>${items.map(item => `${escapeHtml(item.quantity)}x ${escapeHtml(item.productName)} (${escapeHtml(item.variantName)})`).join(', ')}</strong></div>
+      ${order.rejectionReason ? `<div class="order-reject-note"><span>${escapeHtml(order.rejectionReason)}</span></div>` : ''}
+      ${keysHTML}
+      <span class="customer-account-status" style="display: none;">${meta.label}</span>
+    `;
+  }
+
+  function renderOrderVerification(order, gateway, ctx) {
+    if (!order || !order.id) return;
+    stopOrderPolling();
+
+    activeOrderId = order.id;
+    activeOrderEmail = (ctx && ctx.email) || order.email || '';
+    activeOrderStatus = order.status || 'pending';
+    activeOrderAddress = (gateway && gateway.address) || '';
+
+    const meta = orderStatusMeta(activeOrderStatus);
+    const needsDiscord = !!order.requiresDiscord;
+    const total = Number(order.total) || ((ctx && ctx.total) || 0);
+    const gatewayName = order.gatewayName || (gateway && gateway.name) || 'Payment Gateway';
+    const items = Array.isArray(order.items) ? order.items : [];
+
+    const itemsHTML = items.map(item => `
+      <div class="order-mini-row">
+        <span>${escapeHtml(item.quantity)}x ${escapeHtml(item.productName)} &bull; ${escapeHtml(item.variantName)}</span>
+        <strong>$${(Number(item.price) * Number(item.quantity)).toFixed(2)}</strong>
+      </div>
+    `).join('');
+
+    let paymentHTML = '';
+    if (activeOrderStatus === 'rejected') {
+      paymentHTML = `
+        <div class="order-reject-note">
+          <strong>Order not approved.</strong>
+          <span>${escapeHtml(order.rejectionReason || 'Payment could not be verified.')}</span>
+          <span>Open a ticket in <a href="${DISCORD_URL}" target="_blank" rel="noopener noreferrer">discord.gg/deepsense</a> if you think this is a mistake.</span>
+        </div>
+      `;
+    } else if (activeOrderStatus === 'fulfilled') {
+      paymentHTML = `
+        <div class="order-pay-note fulfilled">
+          <strong>Payment verified.</strong>
+          <span>The owner approved this order and your license keys are ready below.</span>
+        </div>
+      `;
+    } else if (needsDiscord && isCardGateway({ id: order.gatewayId, name: gatewayName })) {
+      paymentHTML = `
+        <div class="order-pay-note discord">
+          <strong>Next step: buy on Eneba, then open a ticket</strong>
+          <span>Buy <strong>$${total.toFixed(2)} USD</strong> worth of <strong>$1 Apple Gift Card keys</strong> on Eneba (buy ${Math.max(1, Math.ceil(total))} key${Math.ceil(total) === 1 ? '' : 's'} to cover the total).</span>
+          <div class="order-address-row">
+            <a href="${ENEBA_CARD_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Open Eneba Gift Card Page &rarr;</a>
+          </div>
+          <span>Then join <a href="${DISCORD_URL}" target="_blank" rel="noopener noreferrer">discord.gg/deepsense</a>, open a ticket with Order ID <code>${escapeHtml(order.id)}</code> and your gift card codes, and an owner will verify before releasing keys.</span>
+          <span>Discord handle on this order: <strong>${escapeHtml(order.discord || 'Not provided')}</strong></span>
+        </div>
+      `;
+    } else if (needsDiscord) {
+      paymentHTML = `
+        <div class="order-pay-note discord">
+          <strong>Next step: verify in Discord</strong>
+          <span>Join <a href="${DISCORD_URL}" target="_blank" rel="noopener noreferrer">discord.gg/deepsense</a>, open a ticket with Order ID <code>${escapeHtml(order.id)}</code> and your payment proof, and an owner will approve it there.</span>
+          <span>Discord handle on this order: <strong>${escapeHtml(order.discord || 'Not provided')}</strong></span>
+        </div>
+      `;
+    } else {
+      paymentHTML = `
+        <div class="order-pay-note">
+          <strong>Complete your ${escapeHtml(gatewayName)} payment.</strong>
+          <span>An owner checks the settlement and releases the key manually - nothing is sent automatically.</span>
+          ${activeOrderAddress ? `
+            <div class="order-address-row">
+              <code>${escapeHtml(activeOrderAddress)}</code>
+              <button type="button" class="btn btn-secondary btn-sm" id="orderCopyAddressBtn">Copy</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    const keysHTML = activeOrderStatus === 'fulfilled'
+      ? renderOrderKeys(order.delivery && order.delivery.keys)
+      : '';
+
+    elements.checkoutModalBody.innerHTML = `
+      <div class="order-verification-view" id="orderVerificationView">
+        <div class="order-verification-head">
+          <div class="invoice-halo-icon ${activeOrderStatus === 'fulfilled' ? 'verified' : ''}">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+          </div>
+          <h3>Order ${escapeHtml(order.id)}</h3>
+          <span class="order-status-pill" style="color: ${meta.color}; border-color: ${meta.color}66; background: ${meta.color}18;">${meta.label}</span>
+          <p>Delivery email: <strong>${escapeHtml(activeOrderEmail)}</strong></p>
+        </div>
+
+        <div class="order-verification-card">
+          <div class="order-card-row"><span>Payment method</span><strong>${escapeHtml(gatewayName)}</strong></div>
+          <div class="order-card-row"><span>Total due</span><strong class="order-total">$${total.toFixed(2)} USD</strong></div>
+          <div class="order-card-row"><span>Discord verification</span><strong>${needsDiscord ? 'Required' : 'Not required'}</strong></div>
+          <div class="order-items-box">${itemsHTML}</div>
+        </div>
+
+        ${paymentHTML}
+        ${keysHTML}
+
+        <div class="order-status-feedback" id="orderStatusFeedback">
+          ${activeOrderStatus === 'pending' ? 'No license key has been released yet. Your key stays in stock until an owner verifies this payment.' : ''}
+        </div>
+
+        <div class="order-verification-actions">
+          <button type="button" class="btn btn-primary w-full btn-lg" id="checkOrderStatusBtn">Check Verification Status</button>
+          ${needsDiscord && isCardGateway({ id: order.gatewayId, name: gatewayName }) ? `<a href="${ENEBA_CARD_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary w-full">Buy Gift Cards on Eneba</a>` : ''}
+          ${needsDiscord ? `<a href="${DISCORD_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-discord w-full">Open Discord Ticket</a>` : ''}
+          <button type="button" class="btn btn-secondary w-full" id="orderBackToStoreBtn">Back to Store</button>
+        </div>
+        <p class="order-verify-footnote">Check this order any time by logging in to the Customer Panel, or with its Order ID and checkout email.</p>
+      </div>
+    `;
+
+    const statusBtn = document.getElementById('checkOrderStatusBtn');
+    if (statusBtn) statusBtn.addEventListener('click', () => refreshOrderStatus(true));
+
+    const backBtn = document.getElementById('orderBackToStoreBtn');
+    if (backBtn) {
+      backBtn.addEventListener('click', () => {
+        resetOrderChecker();
+        elements.checkoutModal.classList.remove('open');
+      });
+    }
+
+    const copyBtn = document.getElementById('orderCopyAddressBtn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(activeOrderAddress);
+          copyBtn.textContent = 'Copied!';
+          showToast('Destination address copied to clipboard.');
+          setTimeout(() => {
+            if (copyBtn.isConnected) copyBtn.textContent = 'Copy';
+          }, 2000);
+        } catch (error) {
+          showToast('Copy failed. Select the address manually.', '⚠️');
+        }
+      });
+    }
+
+    if (activeOrderStatus === 'pending') {
+      orderPollTimer = setInterval(() => refreshOrderStatus(false), 15000);
+    }
+  }
+
+  async function refreshOrderStatus(manual) {
+    if (!activeOrderId || !activeOrderEmail) return;
+    if (!document.getElementById('orderVerificationView')) {
+      stopOrderPolling();
+      return;
+    }
+
+    const feedback = document.getElementById('orderStatusFeedback');
+    const button = document.getElementById('checkOrderStatusBtn');
+
+    if (manual) {
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Checking status...';
+      }
+      if (feedback) {
+        feedback.style.color = 'var(--text-muted)';
+        feedback.textContent = 'Checking with the verification server...';
+      }
+    }
+
+    try {
+      const data = await orderApi('lookup', { id: activeOrderId, email: activeOrderEmail });
+      const fresh = data.order;
+      if (!fresh) return;
+
+      const changed = fresh.status !== activeOrderStatus;
+      if (changed) {
+        renderOrderVerification(fresh, { address: activeOrderAddress }, {
+          email: activeOrderEmail,
+          total: fresh.total
+        });
+        if (manual) {
+          const nextFeedback = document.getElementById('orderStatusFeedback');
+          if (nextFeedback) {
+            nextFeedback.style.color = fresh.status === 'fulfilled' ? '#10b981' : '#f59e0b';
+            nextFeedback.textContent = fresh.status === 'fulfilled'
+              ? 'Payment verified. Your license keys are now available above.'
+              : 'Order status updated.';
+          }
+        }
+        if (fresh.status !== 'pending') stopOrderPolling();
+      } else if (manual && feedback) {
+        feedback.style.color = '#f59e0b';
+        feedback.textContent = 'Still pending verification. Your license key has not been released yet.';
+      }
+    } catch (error) {
+      if (manual) {
+        if (feedback) {
+          feedback.style.color = '#ef4444';
+          feedback.textContent = error.message || 'Could not check status right now.';
+        }
+      }
+    } finally {
+      if (manual && button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = 'Check Verification Status';
+      }
+    }
+  }
+
+  // 5. Customer Panel & License Order Checker
   function setupModals() {
     function openCustomerModal() {
       elements.customerModal.classList.add('open');
-      elements.invoiceSearchQuery.focus();
+      activateCustomerTab('keys');
+      renderCustomerAccount();
+      const focusId = (!customerSession || !customerSession.token)
+        ? 'customerLoginEmail'
+        : 'customerRefreshOrdersBtn';
+      const focusTarget = document.getElementById(focusId);
+      if (focusTarget) focusTarget.focus();
     }
     function closeCustomerModal() {
       elements.customerModal.classList.remove('open');
@@ -1623,10 +2367,15 @@
     if (elements.footerCustomerPanelTrigger) elements.footerCustomerPanelTrigger.addEventListener('click', openCustomerModal);
 
     if (elements.customerModalClose) elements.customerModalClose.addEventListener('click', closeCustomerModal);
+
+    for (const button of document.querySelectorAll('[data-customer-tab]')) {
+      button.addEventListener('click', () => activateCustomerTab(button.dataset.customerTab));
+    }
     if (elements.productModalClose) elements.productModalClose.addEventListener('click', () => {
       elements.productModal.classList.remove('open');
     });
     if (elements.checkoutModalClose) elements.checkoutModalClose.addEventListener('click', () => {
+      resetOrderChecker();
       elements.checkoutModal.classList.remove('open');
     });
 
@@ -1638,114 +2387,224 @@
     });
     if (elements.checkoutModal) {
       elements.checkoutModal.addEventListener('click', (e) => {
-        if (e.target === elements.checkoutModal) elements.checkoutModal.classList.remove('open');
+        if (e.target === elements.checkoutModal) {
+          resetOrderChecker();
+          elements.checkoutModal.classList.remove('open');
+        }
       });
     }
 
-    // Invoice Search Form Submit
-    if (elements.invoiceLookupForm) {
-      elements.invoiceLookupForm.addEventListener('submit', async (e) => {
+    // Customer account login (password chosen at checkout)
+    function accountFeedback(id, message, isError = false) {
+      const node = document.getElementById(id);
+      if (!node) return;
+      node.textContent = message;
+      node.style.color = isError ? 'var(--color-red)' : '#10b981';
+      node.style.display = message ? 'block' : 'none';
+    }
+
+    const loginForm = document.getElementById('customerLoginForm');
+    if (loginForm) {
+      loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const query = elements.invoiceSearchQuery.value.trim();
-        if (!query) return;
-
-        elements.invoiceLookupBtn.disabled = true;
-        elements.invoiceLookupBtn.textContent = 'Querying...';
-        elements.invoiceResultsContainer.innerHTML = `
-          <div class="empty-state">
-            <p>Searching SellAuth invoices for "${query}"...</p>
-          </div>
-        `;
-
-        let data = null;
-        try {
-          const res = await fetch('/api/invoices/lookup', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query })
-          });
-          if (res.ok) data = await res.json();
-        } catch (e) {}
-
-        if (!data || !data.invoices) {
-          try {
-            const directRes = await fetch('https://api.sellauth.com/v1/shops/207573/invoices?per_page=100', {
-              headers: {
-                'Authorization': 'Bearer 6342749|MFAy03lhFM6tAVnk4qGBQ4UqlC8IiDAZNWRZLixh29eab68c',
-                'Accept': 'application/json'
-              }
-            });
-            if (directRes.ok) {
-              const invoicesJson = await directRes.json();
-              const allInvoices = (invoicesJson.data && Array.isArray(invoicesJson.data)) ? invoicesJson.data : [];
-              const qLower = query.toLowerCase();
-              const matched = allInvoices.filter(inv => {
-                const emailMatch = inv.email && inv.email.toLowerCase().includes(qLower);
-                const idMatch = String(inv.id).includes(qLower) || (inv.unique_id && inv.unique_id.toLowerCase().includes(qLower));
-                return emailMatch || idMatch;
-              });
-              data = {
-                count: matched.length,
-                invoices: matched.slice(0, 10).map(inv => ({
-                  id: inv.id,
-                  unique_id: inv.unique_id,
-                  status: inv.status,
-                  price: inv.price,
-                  currency: inv.currency,
-                  gateway: (inv.payment_method && inv.payment_method.name) || inv.gateway,
-                  created_at: inv.created_at,
-                  completed_at: inv.completed_at,
-                  email: inv.email ? inv.email.replace(/(.{2})(.*)(?=@)/, (gp1, gp2, gp3) => gp2 + '*'.repeat(gp3.length)) : 'N/A'
-                }))
-              };
-            }
-          } catch (err) {}
+        const email = ((document.getElementById('customerLoginEmail') || {}).value || '').trim();
+        const password = ((document.getElementById('customerLoginPassword') || {}).value || '');
+        const button = document.getElementById('customerLoginBtn');
+        accountFeedback('customerLoginFeedback', '');
+        if (!email || !password) {
+          accountFeedback('customerLoginFeedback', 'Enter your email and password.', true);
+          return;
         }
+        if (button) {
+          button.disabled = true;
+          button.textContent = 'Logging in...';
+        }
+        try {
+          const data = await customerApi('login', { email, password });
+          saveCustomerSession(data);
+          activateCustomerTab('keys');
+          loginForm.reset();
+          showToast('Welcome back. Your orders and keys are ready.', '🔐');
+        } catch (error) {
+          accountFeedback('customerLoginFeedback', error.message || 'Could not log in.', true);
+        } finally {
+          if (button) {
+            button.disabled = false;
+            button.textContent = 'Log In';
+          }
+        }
+      });
+    }
+
+    const claimToggle = document.getElementById('customerClaimToggle');
+    const claimForm = document.getElementById('customerClaimForm');
+    if (claimToggle && claimForm) {
+      claimToggle.addEventListener('click', () => {
+        const opening = claimForm.style.display === 'none';
+        claimForm.style.display = opening ? '' : 'none';
+        claimToggle.textContent = opening ? 'Already have a password? Log in above' : 'Bought before passwords? Set one up →';
+      });
+      claimForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = ((document.getElementById('customerClaimEmail') || {}).value || '').trim();
+        const id = ((document.getElementById('customerClaimOrderId') || {}).value || '').trim().toUpperCase();
+        const password = ((document.getElementById('customerClaimPassword') || {}).value || '');
+        const button = document.getElementById('customerClaimBtn');
+        accountFeedback('customerClaimFeedback', '');
+        if (!email || !id || password.length < 8) {
+          accountFeedback('customerClaimFeedback', 'Enter your email, a previous Order ID, and a password of at least 8 characters.', true);
+          return;
+        }
+        if (button) {
+          button.disabled = true;
+          button.textContent = 'Creating...';
+        }
+        try {
+          const data = await customerApi('claim', { email, id, password });
+          saveCustomerSession(data);
+          activateCustomerTab('keys');
+          claimForm.reset();
+          showToast('Password created. You are logged in.', '🔐');
+        } catch (error) {
+          accountFeedback('customerClaimFeedback', error.message || 'Could not create your password.', true);
+        } finally {
+          if (button) {
+            button.disabled = false;
+            button.textContent = 'Create Password';
+          }
+        }
+      });
+    }
+
+    const logoutBtn = document.getElementById('customerLogoutBtn');
+    if (logoutBtn) logoutBtn.addEventListener('click', () => clearCustomerSession());
+
+    const refreshAccountOrdersBtn = document.getElementById('customerRefreshOrdersBtn');
+    if (refreshAccountOrdersBtn) {
+      refreshAccountOrdersBtn.addEventListener('click', async () => {
+        if (!customerSession || !customerSession.token) return;
+        refreshAccountOrdersBtn.disabled = true;
+        try {
+          const data = await customerApi('session', { token: customerSession.token });
+          saveCustomerSession(data);
+        } catch (error) {
+          if (error.status === 401) clearCustomerSession();
+          else showToast(error.message || 'Could not refresh orders.', '⚠️');
+        } finally {
+          refreshAccountOrdersBtn.disabled = false;
+        }
+      });
+    }
+
+    const changePasswordForm = document.getElementById('customerChangePasswordForm');
+    if (changePasswordForm) {
+      changePasswordForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const currentPassword = ((document.getElementById('customerCurrentPassword') || {}).value || '');
+        const newPassword = ((document.getElementById('customerNewPassword') || {}).value || '');
+        accountFeedback('customerPasswordFeedback', '');
+        if (!customerSession || !customerSession.token) return;
+        if (newPassword.length < 8) {
+          accountFeedback('customerPasswordFeedback', 'New password must be at least 8 characters.', true);
+          return;
+        }
+        try {
+          const data = await customerApi('changePassword', {
+            token: customerSession.token,
+            currentPassword,
+            newPassword
+          });
+          saveCustomerSession({ ...customerSession, token: data.token });
+          changePasswordForm.reset();
+          accountFeedback('customerPasswordFeedback', 'Password updated.');
+        } catch (error) {
+          accountFeedback('customerPasswordFeedback', error.message || 'Could not update password.', true);
+        }
+      });
+    }
+
+    // Customer balance lookup (view only - only the owner can add credit)
+    const balanceLookupForm = document.getElementById('balanceLookupForm');
+    if (balanceLookupForm) {
+      balanceLookupForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = ((document.getElementById('balanceLookupEmail') || {}).value || '').trim();
+        const results = document.getElementById('balanceLookupResults');
+        const button = document.getElementById('balanceLookupBtn');
+        if (!email) return;
+
+        if (button) {
+          button.disabled = true;
+          button.textContent = 'Checking...';
+        }
+        if (results) results.innerHTML = '<div class="empty-state"><p>Checking balance...</p></div>';
 
         try {
-          elements.invoiceLookupBtn.disabled = false;
-          elements.invoiceLookupBtn.textContent = 'Search';
-
-          if (data && data.invoices && data.invoices.length > 0) {
-            elements.invoiceResultsContainer.innerHTML = data.invoices.map(inv => `
-              <div class="invoice-card">
-                <div class="invoice-card-top">
-                  <span class="invoice-id-tag">INVOICE #${inv.id}</span>
-                  <span class="invoice-status-pill ${inv.status}">${inv.status}</span>
+          const data = await balanceApi('lookup', { email });
+          if (results) {
+            results.innerHTML = `
+              <div class="customer-balance-card">
+                <div class="customer-balance-top">
+                  <span>Available Customer Balance</span>
+                  <strong>$${(Number(data.balance) || 0).toFixed(2)} USD</strong>
                 </div>
-                <div class="invoice-card-mid">
-                  <span>Price: <strong>$${inv.price} ${inv.currency}</strong></span>
-                  <span>Gateway: <strong>${inv.gateway}</strong></span>
-                </div>
-                <div class="invoice-card-mid">
-                  <span>Customer: ${inv.email}</span>
-                  <span>Date: ${new Date(inv.created_at).toLocaleDateString()}</span>
-                </div>
-                <div class="invoice-card-bottom">
-                  <span style="font-size: 12px; color: var(--text-muted);">SellAuth Ref: ${inv.unique_id || 'N/A'}</span>
-                  <a href="https://deepsense.sellauth.com" target="_blank" class="btn btn-outline btn-sm">
-                    View Receipt &rarr;
-                  </a>
-                </div>
-              </div>
-            `).join('');
-          } else {
-            elements.invoiceResultsContainer.innerHTML = `
-              <div class="empty-state">
-                <p>No invoices found matching "${query}".</p>
-                <span class="input-hint">Ensure you typed the exact email entered on SellAuth.</span>
+                <div class="customer-balance-sub">${escapeHtml(data.email || email)}</div>
+                <div class="customer-balance-foot">Credit is added by the owner only. It is applied when you pay with Customer Balance.</div>
               </div>
             `;
           }
-        } catch (err) {
-          elements.invoiceLookupBtn.disabled = false;
-          elements.invoiceLookupBtn.textContent = 'Search';
-          elements.invoiceResultsContainer.innerHTML = `
-            <div class="empty-state">
-              <p style="color: var(--color-red);">Error connecting to SellAuth backend.</p>
-              <span class="input-hint">${err.message}</span>
-            </div>
-          `;
+        } catch (error) {
+          if (results) {
+            results.innerHTML = `
+              <div class="empty-state">
+                <p style="color: var(--color-red);">${escapeHtml(error.message || 'Could not check this balance.')}</p>
+              </div>
+            `;
+          }
+        } finally {
+          if (button) {
+            button.disabled = false;
+            button.textContent = 'Check Balance';
+          }
+        }
+      });
+    }
+
+    // License order checker (works after the checkout modal is closed)
+    const orderLookupForm = document.getElementById('orderLookupForm');
+    if (orderLookupForm) {
+      orderLookupForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = ((document.getElementById('orderLookupId') || {}).value || '').trim();
+        const email = ((document.getElementById('orderLookupEmail') || {}).value || '').trim();
+        const results = document.getElementById('orderLookupResults');
+        const button = document.getElementById('orderLookupBtn');
+        if (!id || !email) return;
+
+        if (button) {
+          button.disabled = true;
+          button.textContent = 'Checking...';
+        }
+        if (results) {
+          results.innerHTML = '<div class="empty-state"><p>Checking verification status...</p></div>';
+        }
+
+        try {
+          const data = await orderApi('lookup', { id, email });
+          renderCustomerOrderResult(results, data.order);
+        } catch (error) {
+          if (results) {
+            results.innerHTML = `
+              <div class="empty-state">
+                <p style="color: var(--color-red);">${escapeHtml(error.message || 'Could not check this order.')}</p>
+              </div>
+            `;
+          }
+        } finally {
+          if (button) {
+            button.disabled = false;
+            button.textContent = 'Check Status';
+          }
         }
       });
     }
@@ -1828,7 +2687,147 @@
     });
   }
 
-  // Status telemetry removed
+  // Live Status Telemetry & Interactive 3D Tilt Engine
+  function renderStatusSection() {
+    if (elements.statusTimestamp) {
+      elements.statusTimestamp.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+    if (elements.statusActiveCount) {
+      elements.statusActiveCount.textContent = `${state.products.length} Builds`;
+    }
+    if (!elements.statusProductsGrid) return;
+
+    const allKeys = getStoredKeys();
+    const barsHTML = Array.from({ length: 30 }, (_, idx) => (
+      `<span class="sp-bar ${idx === 29 ? 'active-status' : ''}" title="Day ${idx + 1}: Operational"></span>`
+    )).join('');
+
+    elements.statusProductsGrid.innerHTML = state.products.map(p => {
+      const img = getProductImage(p);
+      const statusText = p.status_text || p.status || 'Undetected';
+      const statusColor = p.status_color || '#10b981';
+      let stockCount = 0;
+      (p.variants || []).forEach(v => {
+        const list = allKeys[`${p.id}_${v.id}`];
+        if (Array.isArray(list)) stockCount += list.length;
+      });
+      const stockLabel = stockCount > 0 ? `${stockCount} Keys Ready` : 'Owner-Verified Queue';
+
+      return `
+        <article class="status-product-card">
+          <div class="sp-card-body">
+            <div class="sp-card-main">
+              <div class="sp-thumb-box">
+                <img src="${escapeHtml(img)}" alt="${escapeHtml(p.name)}" class="sp-product-img" onerror="this.onerror=null; this.src='assets/fortnite.svg';">
+              </div>
+              <div class="sp-details">
+                <div class="sp-title-line">
+                  <h3 class="sp-title">${escapeHtml(p.name)}</h3>
+                  <span class="sp-id-badge">#${escapeHtml(p.id)}</span>
+                </div>
+                <div class="sp-sub-line">
+                  <span class="sp-cat-tag">${escapeHtml(p.category || 'Software')}</span>
+                  <span class="sp-stock-tag"><span class="sp-stock-indicator"></span>${escapeHtml(stockLabel)}</span>
+                  <span class="sp-sync-badge">RING-0 SYNC</span>
+                </div>
+              </div>
+            </div>
+            <div class="sp-badge-box">
+              <span class="sp-status-pill" style="color:${escapeHtml(statusColor)}; border:1px solid ${escapeHtml(statusColor)}55; background:${escapeHtml(statusColor)}14;">
+                <span class="sp-status-dot" style="background:${escapeHtml(statusColor)}; box-shadow:0 0 8px ${escapeHtml(statusColor)};"></span>
+                ${escapeHtml(statusText)}
+              </span>
+              <span class="sp-last-checked">Checked just now</span>
+            </div>
+          </div>
+          <div class="sp-telemetry-tray">
+            <div class="sp-tray-header">
+              <span class="sp-tray-title">90-Day Integrity Window</span>
+              <span class="sp-uptime-metric">99.98% Undetected</span>
+            </div>
+            <div class="sp-bars-row">${barsHTML}</div>
+            <div class="sp-tray-legend">
+              <span>90 days ago</span>
+              <span class="sp-legend-line"></span>
+              <span>Today</span>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  function setupStatusControls() {
+    if (!elements.refreshStatusBtn) return;
+    elements.refreshStatusBtn.addEventListener('click', async () => {
+      elements.refreshStatusBtn.disabled = true;
+      await loadPublicStore();
+      renderStatusSection();
+      elements.refreshStatusBtn.disabled = false;
+      showToast('Status telemetry refreshed.');
+    });
+  }
+
+  function setup3DTilt() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (window.matchMedia('(pointer: coarse)').matches) return;
+
+    const TILT_SELECTOR = '.product-card, .pillar-card, .status-product-card, .review-card, .guide-card, .resell-box, .spotlight-card';
+    let activeCard = null;
+    let rafId = 0;
+    let lastEvent = null;
+
+    function updateCardTilt() {
+      rafId = 0;
+      if (!activeCard || !lastEvent) return;
+      const rect = activeCard.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const px = Math.max(0, Math.min(1, (lastEvent.clientX - rect.left) / rect.width));
+      const py = Math.max(0, Math.min(1, (lastEvent.clientY - rect.top) / rect.height));
+      const rx = ((0.5 - py) * 9).toFixed(2);
+      const ry = ((px - 0.5) * 11).toFixed(2);
+      activeCard.style.setProperty('--rx', `${rx}deg`);
+      activeCard.style.setProperty('--ry', `${ry}deg`);
+      activeCard.style.setProperty('--glare-x', `${(px * 100).toFixed(1)}%`);
+      activeCard.style.setProperty('--glare-y', `${(py * 100).toFixed(1)}%`);
+      activeCard.classList.add('tilt-3d-active');
+    }
+
+    document.addEventListener('mousemove', (e) => {
+      const card = e.target.closest(TILT_SELECTOR);
+      if (activeCard && activeCard !== card) {
+        activeCard.classList.remove('tilt-3d-active');
+        activeCard.style.removeProperty('--rx');
+        activeCard.style.removeProperty('--ry');
+      }
+      activeCard = card || null;
+      if (!activeCard) return;
+      lastEvent = e;
+      if (!rafId) rafId = window.requestAnimationFrame(updateCardTilt);
+    }, { passive: true });
+
+    document.addEventListener('mouseleave', () => {
+      if (activeCard) {
+        activeCard.classList.remove('tilt-3d-active');
+        activeCard = null;
+      }
+    });
+
+    // Interactive 3D Hero Hypervisor Rig
+    const heroStage = document.getElementById('hero3dStage');
+    const heroRig = document.getElementById('hero3dRig');
+    if (heroStage && heroRig) {
+      heroStage.addEventListener('mousemove', (e) => {
+        const rect = heroStage.getBoundingClientRect();
+        const px = (e.clientX - rect.left) / rect.width - 0.5;
+        const py = (e.clientY - rect.top) / rect.height - 0.5;
+        heroRig.style.transform = `rotateX(${(-py * 24).toFixed(1)}deg) rotateY(${(px * 28).toFixed(1)}deg)`;
+      });
+      heroStage.addEventListener('mouseleave', () => {
+        heroRig.style.transform = '';
+      });
+    }
+  }
 
   // Start application on DOM Ready
   if (document.readyState === 'loading') {
@@ -1864,7 +2863,8 @@
     { id: 'CRYPTO_BTC', name: 'Bitcoin (BTC)', sub: 'Native SegWit Network', enabled: true, address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', fieldLabel: 'BTC Wallet Address' },
     { id: 'CRYPTO_LTC', name: 'Litecoin (LTC)', sub: 'Instant & Low Fee (<$0.01)', enabled: true, address: 'ltc1q32v46p322s8k6m70z9h7y6z4g4s3f5k4v2w1e', fieldLabel: 'LTC Wallet Address' },
     { id: 'CRYPTO_USDT', name: 'Tether (USDT TRC20)', sub: 'TRON Network USDT', enabled: true, address: 'TYDzsYUEpvnYmQk4zGP9sWWcTEd36dAtWv', fieldLabel: 'USDT Address (TRC20)' },
-    { id: 'STRIPE', name: 'Credit / Debit Card', sub: 'Stripe & Apple Pay Instant', enabled: true, address: 'Deepsense Automated Card Processing', fieldLabel: 'Gateway Descriptor' },
+    { id: 'STRIPE', name: 'Card via Eneba', sub: 'Buy $1 Apple Gift Card keys on Eneba', enabled: true, address: ENEBA_CARD_URL, fieldLabel: 'Payment Platform URL' },
+    { id: 'BALANCE', name: 'Customer Balance', sub: 'Store credit / wallet balance', enabled: true, address: 'Deepsense Customer Balance', fieldLabel: 'Balance Account' },
     { id: 'PAYPAL', name: 'PayPal', sub: 'Friends & Family Direct', enabled: true, address: 'payments@deepsense.gg', fieldLabel: 'PayPal Email / Me' }
   ];
 
@@ -1904,7 +2904,22 @@
   }
 
   function getStoredPayments() {
-    return clone(sharedState.payments || DEFAULT_PAYMENT_METHODS);
+    const methods = clone(sharedState.payments || DEFAULT_PAYMENT_METHODS);
+    if (!Array.isArray(methods)) return clone(DEFAULT_PAYMENT_METHODS);
+    // Card payments route through Eneba + a Discord ticket now.
+    methods.forEach(gateway => {
+      if (isCardGateway(gateway)) {
+        const fresh = DEFAULT_PAYMENT_METHODS.find(g => isCardGateway(g));
+        if (fresh) Object.assign(gateway, clone(fresh), { enabled: gateway.enabled !== false });
+      }
+    });
+    // Customer Balance must exist for the Discord exemption to be usable,
+    // even on stores initialized before this gateway was added.
+    if (!methods.some(gateway => gateway && String(gateway.id).toUpperCase() === 'BALANCE')) {
+      const balance = DEFAULT_PAYMENT_METHODS.find(gateway => gateway.id === 'BALANCE');
+      if (balance) methods.push(clone(balance));
+    }
+    return methods;
   }
 
   function saveStoredPayments(methods) {
@@ -1964,6 +2979,125 @@
     return data;
   }
 
+  async function orderApi(action, extra = {}) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (ownerPassword) headers['x-owner-password'] = ownerPassword;
+
+    let response;
+    try {
+      response = await fetch('/api/order', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action, ...extra })
+      });
+    } catch (networkError) {
+      console.error('Order request failed:', networkError);
+      const error = new Error('Order service is unreachable. Check your connection and try again.');
+      error.status = 0;
+      throw error;
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const fallback = response.status === 404
+        ? 'Order verification is not deployed yet (HTTP 404).'
+        : `Order request failed (HTTP ${response.status}).`;
+      const error = new Error(data.error || fallback);
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  // Customer account sessions live only for this browser tab. Only a signed
+  // token is kept in sessionStorage - never a password or password hash.
+  function saveCustomerSession(data) {
+    customerSession = {
+      email: data.email || '',
+      token: data.token || '',
+      orders: Array.isArray(data.orders) ? data.orders : []
+    };
+    try {
+      if (customerSession.token) sessionStorage.setItem(CUSTOMER_TOKEN_KEY, customerSession.token);
+      else sessionStorage.removeItem(CUSTOMER_TOKEN_KEY);
+    } catch {}
+    renderCustomerAccount();
+  }
+
+  function clearCustomerSession() {
+    customerSession = null;
+    try { sessionStorage.removeItem(CUSTOMER_TOKEN_KEY); } catch {}
+    renderCustomerAccount();
+  }
+
+  async function customerApi(action, extra = {}) {
+    let response;
+    try {
+      response = await fetch('/api/customer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...extra })
+      });
+    } catch (networkError) {
+      console.error('Customer account request failed:', networkError);
+      throw new Error('Account service is unreachable. Check your connection and try again.');
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const fallback = response.status === 404
+        ? 'Account service is not deployed yet (HTTP 404).'
+        : `Account request failed (HTTP ${response.status}).`;
+      const error = new Error(data.error || fallback);
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  async function restoreCustomerSession() {
+    let token;
+    try { token = sessionStorage.getItem(CUSTOMER_TOKEN_KEY); } catch {}
+    if (!token) return;
+    try {
+      const data = await customerApi('session', { token });
+      saveCustomerSession(data);
+      activateCustomerTab('keys');
+    } catch {
+      clearCustomerSession();
+    }
+  }
+
+  async function balanceApi(action, extra = {}) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (ownerPassword) headers['x-owner-password'] = ownerPassword;
+
+    let response;
+    try {
+      response = await fetch('/api/balance', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ action, ...extra })
+      });
+    } catch (networkError) {
+      console.error('Balance request failed:', networkError);
+      const error = new Error('Balance service is unreachable. Check your connection and try again.');
+      error.status = 0;
+      throw error;
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const fallback = response.status === 404
+        ? 'Balance service is not deployed yet (HTTP 404).'
+        : `Balance request failed (HTTP ${response.status}).`;
+      const error = new Error(data.error || fallback);
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
   function applyOwnerPayload(data) {
     sharedState.products = clone(data.products || []);
     sharedState.payments = clone(data.payments || []);
@@ -2004,11 +3138,149 @@
       sharedState.products = Array.isArray(data.products) ? data.products : null;
       sharedState.payments = Array.isArray(data.payments) ? data.payments : null;
       sharedState.keys = {};
+      sharedState.recentPurchases = Array.isArray(data.recentPurchases) ? data.recentPurchases : [];
       sharedState.updatedAt = data.updatedAt || null;
       loadProducts();
+      renderJustBought();
     } catch (error) {
       console.warn('Using local catalog; shared store unavailable:', error);
     }
+  }
+
+  // Recent verified purchases are built from real fulfilled orders on the
+  // server. Nothing here is invented, including the timestamps.
+  function relativeTime(iso) {
+    const timestamp = Date.parse(iso);
+    if (!Number.isFinite(timestamp)) return '';
+    const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
+    if (minutes < 1) return 'just now';
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} hr${hours === 1 ? '' : 's'} ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 7) return `${days} day${days === 1 ? '' : 's'} ago`;
+    return new Date(timestamp).toLocaleDateString();
+  }
+
+  function justBoughtFallback(name) {
+    const patterns = [
+      [/fortnite/i, 'assets/fortnite.svg'],
+      [/cs2|counter.?strike/i, 'assets/cs2.svg'],
+      [/rust/i, 'assets/rust.svg'],
+      [/valorant/i, 'assets/valorant.svg'],
+      [/apex/i, 'assets/apex.svg'],
+      [/warzone/i, 'assets/warzone.svg'],
+      [/spoofer/i, 'assets/spoofer.svg'],
+      [/dma/i, 'assets/dma.svg']
+    ];
+    const match = patterns.find(([pattern]) => pattern.test(String(name || '')));
+    return match ? match[1] : 'assets/logo.png';
+  }
+
+  function justBoughtImage(item) {
+    const products = Array.isArray(sharedState.products) ? sharedState.products : [];
+    const product = products.find(p => p && String(p.id) === String(item.productId));
+    return String(product?.image || item.image || justBoughtFallback(item.productName));
+  }
+
+  function renderJustBought() {
+    const track = document.getElementById('justBoughtTrack');
+    if (!track) return;
+    const purchases = Array.isArray(sharedState.recentPurchases) ? sharedState.recentPurchases : [];
+    if (purchases.length === 0) {
+      track.innerHTML = '<div class="just-bought-empty">No purchases have been verified yet.</div>';
+      return;
+    }
+
+    track.innerHTML = purchases.slice(0, 8).map(item => {
+      const when = relativeTime(item.purchasedAt);
+      const full = Number.isFinite(Date.parse(item.purchasedAt))
+        ? new Date(item.purchasedAt).toLocaleString()
+        : '';
+      const fallback = justBoughtFallback(item.productName);
+      return `
+        <article class="just-bought-card" title="${escapeHtml(full)}">
+          <img src="${escapeHtml(justBoughtImage(item))}" alt="" loading="lazy" data-fallback="${escapeHtml(fallback)}" onerror="if (!this.dataset.fallbackApplied) { this.dataset.fallbackApplied='1'; this.onerror=null; this.src=this.dataset.fallback; }">
+          <div class="just-bought-meta">
+            <strong>${escapeHtml(item.productName || 'License')}</strong>
+            <span>${escapeHtml(item.variantName || 'License')}</span>
+          </div>
+          <div class="just-bought-time">
+            <span class="just-bought-dot"></span>
+            <time datetime="${escapeHtml(item.purchasedAt || '')}">${escapeHtml(when)}</time>
+          </div>
+        </article>
+      `;
+    }).join('');
+    highlightJustBoughtCard(justBoughtActiveIndex, false);
+  }
+
+  async function refreshRecentPurchases() {
+    try {
+      const response = await fetch('/api/store', { cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (Array.isArray(data.products)) sharedState.products = data.products;
+      sharedState.recentPurchases = Array.isArray(data.recentPurchases) ? data.recentPurchases : [];
+      renderJustBought();
+    } catch (error) {
+      // Keep the last known list on screen if the feed is temporarily offline.
+    }
+  }
+
+  function startRecentPurchases() {
+    refreshRecentPurchases();
+    setInterval(refreshRecentPurchases, 60000);
+    setInterval(renderJustBought, 30000);
+  }
+
+  // Auto-switch the "Recently Bought" ticker through each verified order with 3D focus.
+  let justBoughtActiveIndex = 0;
+  let justBoughtPaused = false;
+
+  function highlightJustBoughtCard(idx, animate = true) {
+    const track = document.getElementById('justBoughtTrack');
+    if (!track) return;
+    const cards = Array.from(track.querySelectorAll('.just-bought-card'));
+    if (cards.length === 0) return;
+
+    const safeIdx = ((idx % cards.length) + cards.length) % cards.length;
+    justBoughtActiveIndex = safeIdx;
+
+    cards.forEach((card, i) => {
+      card.classList.toggle('is-active-3d', i === safeIdx);
+      card.classList.remove('is-switching-3d');
+    });
+
+    const activeCard = cards[safeIdx];
+    if (animate && activeCard) {
+      void activeCard.offsetWidth;
+      activeCard.classList.add('is-switching-3d');
+    }
+
+    if (activeCard) {
+      const trackRect = track.getBoundingClientRect();
+      const cardRect = activeCard.getBoundingClientRect();
+      const targetLeft = Math.max(0, cardRect.left - trackRect.left + track.scrollLeft - 12);
+      track.scrollTo({ left: targetLeft, behavior: 'smooth' });
+    }
+  }
+
+  function startJustBoughtRotation() {
+    const track = document.getElementById('justBoughtTrack');
+    if (track) {
+      track.addEventListener('mouseenter', () => { justBoughtPaused = true; });
+      track.addEventListener('mouseleave', () => { justBoughtPaused = false; });
+    }
+
+    window.setInterval(() => {
+      if (justBoughtPaused) return;
+      const el = document.getElementById('justBoughtTrack');
+      if (!el) return;
+      const cards = el.querySelectorAll('.just-bought-card');
+      if (cards.length < 2) return;
+      highlightJustBoughtCard(justBoughtActiveIndex + 1, true);
+    }, 3600);
   }
 
   // Owner Elements
@@ -2065,7 +3337,20 @@
     resetPaymentsBtn: document.getElementById('resetPaymentsDefaultBtn'),
     changePwdForm: document.getElementById('ownerChangePasswordForm'),
     changePwdFeedback: document.getElementById('changePwdFeedback'),
-    resetStoreBtn: document.getElementById('ownerResetStoreBtn')
+    resetStoreBtn: document.getElementById('ownerResetStoreBtn'),
+    ordersBadge: document.getElementById('ownerOrdersBadge'),
+    ordersList: document.getElementById('ownerOrdersList'),
+    ordersFilter: document.getElementById('ownerOrdersFilter'),
+    refreshOrdersBtn: document.getElementById('ownerRefreshOrdersBtn'),
+    balanceTotal: document.getElementById('ownerBalanceTotal'),
+    balanceForm: document.getElementById('ownerBalanceForm'),
+    balanceEmail: document.getElementById('balanceCustomerEmail'),
+    balanceAmount: document.getElementById('balanceAmount'),
+    balanceNote: document.getElementById('balanceNote'),
+    balanceFeedback: document.getElementById('balanceFormFeedback'),
+    balancesList: document.getElementById('ownerBalancesList'),
+    balanceLedgerList: document.getElementById('ownerBalanceLedgerList'),
+    refreshBalancesBtn: document.getElementById('ownerRefreshBalancesBtn')
   };
 
   function updateOwnerButtonState() {
@@ -2237,6 +3522,7 @@
       ownerAddProductForm: handleOwnerAddProduct,
       ownerAddKeysForm: handleOwnerAddKeys,
       ownerPaymentsForm: handleOwnerSavePayments,
+      ownerBalanceForm: handleOwnerBalanceSubmit,
       ownerChangePasswordForm: handleOwnerChangePassword
     };
     document.addEventListener('submit', (e) => {
@@ -2268,6 +3554,8 @@
         if (tab === 'stock') populateStockSelectors();
         if (tab === 'payments') renderOwnerPayments();
         if (tab === 'products') renderOwnerProducts();
+        if (tab === 'orders') renderOwnerOrders();
+        if (tab === 'balances') renderOwnerBalances();
       });
     });
 
@@ -2307,6 +3595,25 @@
           renderOwnerPayments();
           showToast('Payment gateways restored to defaults.');
         }
+      });
+    }
+
+    // Order verification queue
+    if (ownerElements.refreshOrdersBtn) {
+      ownerElements.refreshOrdersBtn.addEventListener('click', () => renderOwnerOrders());
+    }
+    if (ownerElements.refreshBalancesBtn) {
+      ownerElements.refreshBalancesBtn.addEventListener('click', () => renderOwnerBalances());
+    }
+    if (ownerElements.ordersFilter) {
+      ownerElements.ordersFilter.addEventListener('click', (e) => {
+        const chip = e.target.closest('.order-filter-chip');
+        if (!chip) return;
+        ownerOrdersFilter = chip.dataset.status || 'pending';
+        ownerElements.ordersFilter.querySelectorAll('.order-filter-chip').forEach(c => {
+          c.classList.toggle('active', c === chip);
+        });
+        renderOwnerOrders();
       });
     }
 
@@ -2471,6 +3778,8 @@
     populateStockSelectors();
     renderStockLedger();
     renderOwnerPayments();
+    renderOwnerOrders();
+    renderOwnerBalances();
   }
 
   function renderOwnerStats() {
@@ -2616,7 +3925,7 @@
         'Kernel Ring-0 Hypervisor Isolated Execution',
         'Streamproof Overlays for OBS & Discord Capture',
         'Built-in Hardware ID Protection & Clean Dispatch',
-        'Automated Key Delivery & Setup Instructions Included'
+        'Verified Key Delivery & Setup Instructions Included'
       ],
       variants: [
         { id: `var_${newId}_day`, name: '1 Day License', price: pDay },
@@ -2649,6 +3958,232 @@
     renderCatalog();
     renderOwnerDashboard();
     showToast(`Published "${name}" to store catalog!`, '🔥');
+  }
+
+  // 1b. Purchase verification queue (owner only)
+  let ownerOrdersData = [];
+  let ownerOrdersFilter = 'pending';
+
+  async function renderOwnerOrders() {
+    if (!ownerElements.ordersList) return;
+    ownerElements.ordersList.innerHTML = '<div class="owner-loading">Loading orders...</div>';
+
+    try {
+      const data = await orderApi('list', {});
+      ownerOrdersData = Array.isArray(data.orders) ? data.orders : [];
+    } catch (error) {
+      ownerElements.ordersList.innerHTML = `
+        <div class="owner-alert error" style="display: block;">
+          ${escapeHtml(error.message || 'Could not load orders.')}
+        </div>
+      `;
+      return;
+    }
+
+    const pendingCount = ownerOrdersData.filter(order => order && order.status === 'pending').length;
+    if (ownerElements.ordersBadge) ownerElements.ordersBadge.textContent = pendingCount;
+
+    const visible = ownerOrdersFilter === 'all'
+      ? ownerOrdersData
+      : ownerOrdersData.filter(order => order && order.status === ownerOrdersFilter);
+
+    if (visible.length === 0) {
+      ownerElements.ordersList.innerHTML = `
+        <div class="empty-state" style="text-align: center; padding: 28px;">
+          <p>No ${escapeHtml(ownerOrdersFilter)} orders found.</p>
+          <span class="input-hint">New purchases appear here as Pending until you verify them.</span>
+        </div>
+      `;
+      return;
+    }
+
+    ownerElements.ordersList.innerHTML = visible.map(order => {
+      const meta = orderStatusMeta(order.status);
+      const created = order.createdAt ? new Date(order.createdAt).toLocaleString() : '-';
+      const items = Array.isArray(order.items) ? order.items : [];
+      const itemsHTML = items.map(item => `
+        <span class="owner-order-item">${escapeHtml(item.quantity)}x ${escapeHtml(item.productName)} (${escapeHtml(item.variantName)})</span>
+      `).join('');
+      const keys = order.delivery && Array.isArray(order.delivery.keys) ? order.delivery.keys : [];
+      const keysHTML = keys.length > 0 ? `
+        <div class="owner-order-keys">
+          <strong>Dispatched keys:</strong>
+          ${keys.map(key => `<code>${escapeHtml(key.key)}</code>`).join('')}
+        </div>
+      ` : '';
+
+      return `
+        <div class="owner-order-card" data-order-id="${escapeHtml(order.id)}">
+          <div class="owner-order-head">
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+              <strong>${escapeHtml(order.id)}</strong>
+              <span class="order-status-pill" style="color: ${meta.color}; border-color: ${meta.color}66; background: ${meta.color}18;">${meta.label}</span>
+            </div>
+            <span>${escapeHtml(created)}</span>
+          </div>
+          <div class="owner-order-grid">
+            <div><span>Email</span><strong>${escapeHtml(order.email || '-')}</strong></div>
+            <div><span>Discord</span><strong>${escapeHtml(order.discord || 'Not provided')}</strong></div>
+            <div><span>Gateway</span><strong>${escapeHtml(order.gatewayName || 'Gateway')}</strong></div>
+            <div><span>Total</span><strong>$${(Number(order.total) || 0).toFixed(2)} USD</strong></div>
+          </div>
+          <div class="owner-order-items">${itemsHTML}</div>
+          <div class="owner-order-flag ${order.requiresDiscord ? '' : 'instant'}">
+            ${isCardGateway({ id: order.gatewayId, name: order.gatewayName })
+              ? 'Card via Eneba - confirm the $1 Apple Gift Card codes in the Discord ticket before approving.'
+              : (order.requiresDiscord
+                ? 'Discord required - confirm membership and payment proof in discord.gg/deepsense before approving.'
+                : 'Customer Balance order - credit is charged automatically when you approve.')}
+          </div>
+          ${order.rejectionReason ? `<div class="owner-order-reason">Rejected: ${escapeHtml(order.rejectionReason)}</div>` : ''}
+          ${keysHTML}
+          ${order.status === 'pending' ? `
+            <div class="owner-order-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-order-action="fulfill">Approve &amp; Dispatch Keys</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-order-action="reject">Reject</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+
+    ownerElements.ordersList.querySelectorAll('[data-order-action]').forEach(button => {
+      button.addEventListener('click', async () => {
+        const card = button.closest('.owner-order-card');
+        const id = card && card.dataset.orderId;
+        const action = button.dataset.orderAction;
+        if (!id || (action !== 'fulfill' && action !== 'reject')) return;
+
+        if (action === 'reject' && !confirm(`Reject order ${id}? The customer will see this decision.`)) return;
+
+        button.disabled = true;
+        try {
+          await orderApi(action, {
+            id,
+            reason: action === 'reject' ? 'Payment could not be verified in Discord.' : undefined
+          });
+          showToast(
+            action === 'fulfill' ? `Order ${id} approved. Keys dispatched.` : `Order ${id} rejected.`,
+            action === 'fulfill' ? '✅' : '⚠️'
+          );
+          renderStockLedger();
+          renderOwnerStats();
+          renderOwnerProducts();
+          await renderOwnerOrders();
+          if (action === 'fulfill') refreshRecentPurchases();
+        } catch (error) {
+          showToast(error.message || 'Could not update this order.', '⚠️');
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
+  // 1c. Customer balances (owner can credit/set; customers can only view)
+  async function renderOwnerBalances() {
+    if (!ownerElements.balancesList) return;
+    ownerElements.balancesList.innerHTML = '<div class="owner-loading">Loading balances...</div>';
+    if (ownerElements.balanceLedgerList) ownerElements.balanceLedgerList.innerHTML = '<div class="owner-loading">Loading activity...</div>';
+
+    let data;
+    try {
+      data = await balanceApi('list', {});
+    } catch (error) {
+      const message = escapeHtml(error.message || 'Could not load balances.');
+      if (ownerElements.balancesList) ownerElements.balancesList.innerHTML = `<div class="owner-alert error" style="display: block;">${message}</div>`;
+      if (ownerElements.balanceLedgerList) ownerElements.balanceLedgerList.innerHTML = '';
+      return;
+    }
+
+    const balances = Array.isArray(data.balances) ? data.balances : [];
+    if (ownerElements.balanceTotal) {
+      ownerElements.balanceTotal.innerHTML = `
+        <span>Total outstanding store credit</span>
+        <strong>$${(Number(data.total) || 0).toFixed(2)} USD</strong>
+        <span>${balances.length} customer${balances.length === 1 ? '' : 's'}</span>
+      `;
+    }
+
+    ownerElements.balancesList.innerHTML = balances.length === 0
+      ? '<div class="owner-balance-empty">No customer balances yet. Add credit above to create one.</div>'
+      : balances.map(entry => `
+          <div class="owner-balance-row">
+            <span>${escapeHtml(entry.email)}</span>
+            <strong>$${(Number(entry.balance) || 0).toFixed(2)}</strong>
+          </div>
+        `).join('');
+
+    const ledger = Array.isArray(data.ledger) ? data.ledger.slice(-30).reverse() : [];
+    if (ownerElements.balanceLedgerList) {
+      ownerElements.balanceLedgerList.innerHTML = ledger.length === 0
+        ? '<div class="owner-balance-empty">No balance activity yet.</div>'
+        : ledger.map(entry => {
+            const charge = entry.type === 'charge';
+            const sign = charge ? '-' : '+';
+            const label = charge ? 'Order charge' : (entry.type === 'set' ? 'Set by owner' : 'Added by owner');
+            return `
+              <div class="owner-balance-row ledger">
+                <span>
+                  <strong>${escapeHtml(entry.email)}</strong>
+                  <small>${label}${entry.note ? ` &bull; ${escapeHtml(entry.note)}` : ''}${entry.orderId ? ` &bull; ${escapeHtml(entry.orderId)}` : ''}</small>
+                  <small>${entry.createdAt ? escapeHtml(new Date(entry.createdAt).toLocaleString()) : ''}</small>
+                </span>
+                <span class="${charge ? 'negative' : 'positive'}">
+                  ${sign}$${(money(entry.amount)).toFixed(2)}
+                  <small>Balance: $${(money(entry.balanceAfter)).toFixed(2)}</small>
+                </span>
+              </div>
+            `;
+          }).join('');
+    }
+  }
+
+  function money(cents) {
+    return (Math.round(Number(cents) || 0) / 100);
+  }
+
+  async function handleOwnerBalanceSubmit(e) {
+    e.preventDefault();
+    const feedback = ownerElements.balanceFeedback;
+    if (!feedback) return;
+    feedback.style.display = 'none';
+
+    const email = ((ownerElements.balanceEmail && ownerElements.balanceEmail.value) || '').trim();
+    const amount = ((ownerElements.balanceAmount && ownerElements.balanceAmount.value) || '').trim();
+    const note = ((ownerElements.balanceNote && ownerElements.balanceNote.value) || '').trim();
+    const mode = (e.submitter && e.submitter.dataset && e.submitter.dataset.balanceMode) || 'credit';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      feedback.className = 'owner-alert error';
+      feedback.textContent = 'Enter a valid customer email address.';
+      feedback.style.display = 'block';
+      return;
+    }
+    if (!Number.isFinite(Number(amount)) || (mode === 'credit' && Number(amount) <= 0)) {
+      feedback.className = 'owner-alert error';
+      feedback.textContent = mode === 'credit' ? 'Enter an amount greater than zero.' : 'Enter a valid amount (0 clears the balance).';
+      feedback.style.display = 'block';
+      return;
+    }
+
+    const buttons = ownerElements.balanceForm.querySelectorAll('button[type="submit"]');
+    buttons.forEach(btn => { btn.disabled = true; });
+
+    try {
+      const result = await balanceApi(mode, { email, amount: Number(amount), note });
+      feedback.className = 'owner-alert success';
+      feedback.textContent = `${mode === 'set' ? 'Balance updated.' : 'Added credit.'} Current balance: $${(Number(result.balance) || 0).toFixed(2)} for ${result.email}.`;
+      feedback.style.display = 'block';
+      if (ownerElements.balanceAmount) ownerElements.balanceAmount.value = '';
+      await renderOwnerBalances();
+      showToast(`Customer balance updated for ${result.email}.`, '💳');
+    } catch (error) {
+      feedback.className = 'owner-alert error';
+      feedback.textContent = error.message || 'Could not update this balance.';
+      feedback.style.display = 'block';
+    } finally {
+      buttons.forEach(btn => { btn.disabled = false; });
+    }
   }
 
   // 2. Stock & Keys Provisioning
