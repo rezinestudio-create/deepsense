@@ -1660,55 +1660,46 @@
   </div>
 
   <!-- ======================================================== -->
-  <!-- SPIN & WIN WHEEL                                         -->
+  <!-- SCRATCH & WIN (holiday scratch card)                     -->
   <!-- ======================================================== -->
-  <button class="spin-fab" id="spinWheelTrigger" type="button" title="Spin the wheel for a discount">
-    <span class="spin-fab-icon">&#127873;</span>
-    <span>Spin &amp; Win</span>
+  <button class="spin-fab" id="spinWheelTrigger" type="button" title="Scratch for a holiday discount">
+    <span class="spin-fab-icon">&#127877;</span>
+    <span>Scratch &amp; Win</span>
   </button>
 
   <div class="modal-overlay wheel-overlay" id="spinWheelModal">
-    <div class="modal-container wheel-modal">
+    <div class="modal-container wheel-modal scratch-modal">
       <div class="wheel-modal-head">
         <div>
-          <span class="wheel-eyebrow">WELCOME REWARD</span>
-          <h3 class="wheel-title">Spin the Deepsense Wheel</h3>
-          <p class="wheel-subtitle">Every spin wins. Land on 10% off and it is applied to your cart instantly.</p>
+          <span class="wheel-eyebrow">&#127877; HOLIDAY REWARD</span>
+          <h3 class="wheel-title">Scratch to Reveal Your Gift</h3>
+          <p class="wheel-subtitle">Scratch away the red panel to reveal your guaranteed 10% off code.</p>
         </div>
-        <button class="modal-close-btn" id="spinWheelClose" type="button" aria-label="Close wheel">&times;</button>
+        <button class="modal-close-btn" id="spinWheelClose" type="button" aria-label="Close">&times;</button>
       </div>
 
-      <div class="wheel-stage" id="spinWheelStage">
-        <div class="wheel-pointer" id="spinWheelPointer" aria-hidden="true"></div>
-        <div class="wheel-outer" id="spinWheelOuter">
-          <div class="wheel-pegs" id="spinWheelPegs" aria-hidden="true"></div>
-          <div class="wheel-disc" id="spinWheelDisc">
-            <div class="wheel-label" style="--a: 22.5deg;"><span>10% OFF</span></div>
-            <div class="wheel-label" style="--a: 67.5deg;"><span>FREE PRODUCT</span></div>
-            <div class="wheel-label" style="--a: 112.5deg;"><span>5% OFF</span></div>
-            <div class="wheel-label" style="--a: 157.5deg;"><span>NOTHING</span></div>
-            <div class="wheel-label" style="--a: 202.5deg;"><span>15% OFF</span></div>
-            <div class="wheel-label" style="--a: 247.5deg;"><span>FREE KEY</span></div>
-            <div class="wheel-label" style="--a: 292.5deg;"><span>10% OFF</span></div>
-            <div class="wheel-label" style="--a: 337.5deg;"><span>MYSTERY GIFT</span></div>
+      <div class="scratch-stage" id="spinWheelStage">
+        <div class="scratch-card" id="scratchCard">
+          <div class="scratch-reveal">
+            <span class="scratch-eyebrow">&#127881; 10% OFF UNLOCKED</span>
+            <strong class="scratch-key">DeepsenseChristmas10</strong>
+            <p class="scratch-hint">Use this code at checkout &mdash; we already applied it to your cart.</p>
           </div>
-          <button class="wheel-hub" id="spinWheelBtn" type="button">
-            <span>SPIN</span>
-            <small>the wheel</small>
-          </button>
+          <canvas class="scratch-canvas" id="scratchCanvas"></canvas>
         </div>
+        <p class="scratch-progress-note" id="scratchProgressNote">Scratch the red panel to reveal your code</p>
       </div>
 
       <div class="wheel-result" id="spinWheelResult" aria-live="polite">
-        <div class="wheel-result-badge">&#127881; 10% OFF UNLOCKED</div>
-        <p>Use code <strong>DEEPSENSE10</strong> at checkout — we already applied it to your cart.</p>
+        <div class="wheel-result-badge">&#127876; 10% OFF UNLOCKED</div>
+        <p>Use code <strong>DeepsenseChristmas10</strong> at checkout &mdash; we already applied it to your cart.</p>
         <div class="wheel-result-actions">
           <button class="btn btn-primary btn-sm" id="spinWheelShopBtn" type="button">Claim &amp; Shop Now</button>
         </div>
       </div>
 
       <div class="wheel-modal-foot">
-        <span class="wheel-foot-note">Guaranteed reward on every spin</span>
+        <span class="wheel-foot-note">Guaranteed reward on every scratch</span>
         <button class="btn btn-secondary btn-sm" id="spinWheelDismiss" type="button">Maybe later</button>
       </div>
     </div>

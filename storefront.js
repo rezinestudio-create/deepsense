@@ -467,11 +467,12 @@
   function init() {
     setupOwnerEngine();
     setupNavigation();
+    initSmoothScroll();
     setupCart();
     setupModals();
     setupResellerForm();
     setupSpotlight();
-    setupSpinWheel();
+    setupScratchCard();
     setupStatusControls();
     setup3DTilt();
     loadProducts();
@@ -766,34 +767,68 @@
   }
 
   // ========================================================
-  // SPIN & WIN WHEEL (3D stage, always lands on 10% off)
+  // SMOOTH SCROLL (lerp-based wheel scrolling)
   // ========================================================
-  let wheelSpinning = false;
-  let wheelRotation = 0;
+  function initSmoothScroll() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (window.matchMedia('(pointer: coarse)').matches) return;
 
-  function buildWheelPegs() {
-    if (!elements.spinWheelPegs || elements.spinWheelPegs.childElementCount > 0) return;
-    const pegCount = 16;
-    const radius = 148;
-    for (let i = 0; i < pegCount; i++) {
-      const deg = (360 / pegCount) * i;
-      const peg = document.createElement('span');
-      peg.className = 'wheel-peg';
-      peg.style.transform = `rotate(${deg}deg) translateY(-${radius}px)`;
-      elements.spinWheelPegs.appendChild(peg);
+    let target = window.scrollY;
+    let current = window.scrollY;
+    let animating = false;
+
+    function clamp(v) {
+      return Math.max(0, Math.min(v, document.documentElement.scrollHeight - window.innerHeight));
+    }
+
+    window.addEventListener('scroll', () => {
+      if (!animating) {
+        current = target = window.scrollY;
+      }
+    }, { passive: true });
+
+    window.addEventListener('wheel', (e) => {
+      if (e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      target = clamp(target + e.deltaY);
+      if (!animating) {
+        animating = true;
+        tick();
+      }
+    }, { passive: false });
+
+    function tick() {
+      const diff = target - current;
+      if (Math.abs(diff) < 0.5) {
+        current = target;
+        window.scrollTo(0, current);
+        animating = false;
+        return;
+      }
+      current += diff * 0.12;
+      window.scrollTo(0, current);
+      requestAnimationFrame(tick);
     }
   }
 
-  function applyWheelReward() {
+  // ========================================================
+  // SCRATCH & WIN (holiday scratch card, always 10% off)
+  // ========================================================
+  const CHRISTMAS_CODE = 'DeepsenseChristmas10';
+  let scratchRevealed = false;
+  let scratchCanvasEl = null;
+  let scratchCtx = null;
+
+  function applyScratchReward() {
     // Never downgrade a better promo the customer already has.
     if ((state.discountRate || 0) < 0.10) {
-      state.appliedCoupon = 'DEEPSENSE10';
+      state.appliedCoupon = CHRISTMAS_CODE;
       state.discountRate = 0.10;
     }
 
-    if (elements.couponInput) elements.couponInput.value = state.appliedCoupon || 'DEEPSENSE10';
+    if (elements.couponInput) elements.couponInput.value = state.appliedCoupon || CHRISTMAS_CODE;
     if (elements.couponMessage) {
-      elements.couponMessage.textContent = `Wheel reward applied: ${state.appliedCoupon || 'DEEPSENSE10'} — ${Math.round((state.discountRate || 0.10) * 100)}% off!`;
+      elements.couponMessage.textContent = `Scratch reward applied: ${state.appliedCoupon || CHRISTMAS_CODE} — ${Math.round((state.discountRate || 0.10) * 100)}% off!`;
       elements.couponMessage.className = 'coupon-msg success';
     }
 
@@ -802,8 +837,13 @@
 
   function openSpinWheel() {
     if (!elements.spinWheelModal) return;
-    buildWheelPegs();
     elements.spinWheelModal.classList.add('open');
+    scratchRevealed = false;
+    if (elements.spinWheelResult) elements.spinWheelResult.classList.remove('show');
+    const note = document.getElementById('scratchProgressNote');
+    if (note) note.textContent = 'Scratch the red panel to reveal your code';
+    // Wait for the modal open animation before measuring the card.
+    window.setTimeout(initScratchCanvas, 260);
   }
 
   function closeSpinWheel() {
@@ -811,47 +851,132 @@
     elements.spinWheelModal.classList.remove('open');
   }
 
-  function spinWheel() {
-    if (wheelSpinning || !elements.spinWheelDisc) return;
-    wheelSpinning = true;
+  function initScratchCanvas() {
+    const canvas = document.getElementById('scratchCanvas');
+    const card = document.getElementById('scratchCard');
+    if (!canvas || !card) return;
+    scratchCanvasEl = canvas;
 
-    if (elements.spinWheelBtn) {
-      elements.spinWheelBtn.disabled = true;
-      elements.spinWheelBtn.innerHTML = '<span>...</span><small>spinning</small>';
-    }
-    if (elements.spinWheelOuter) elements.spinWheelOuter.classList.add('spinning');
-    if (elements.spinWheelPointer) elements.spinWheelPointer.classList.add('ticking');
-    if (elements.spinWheelResult) elements.spinWheelResult.classList.remove('show');
+    const rect = card.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
 
-    // Both segment 0 (center 22.5deg -> targetMod 337.5) and segment 6 (center 292.5deg -> targetMod 67.5)
-    // are labeled "10% OFF". Pick one so repeat spins feel fresh while always landing on 10% OFF.
-    const targets = [337.5, 67.5];
-    const targetMod = targets[Math.floor(Math.random() * targets.length)];
-    const delta = ((targetMod - (wheelRotation % 360)) + 360) % 360;
-    wheelRotation += 1800 + delta; // five full turns + exact alignment
-    elements.spinWheelDisc.style.transform = `rotate(${wheelRotation}deg)`;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    canvas.style.width = rect.width + 'px';
+    canvas.style.height = rect.height + 'px';
+    canvas.classList.remove('is-revealed');
 
-    window.setTimeout(() => {
-      wheelSpinning = false;
-      if (elements.spinWheelOuter) elements.spinWheelOuter.classList.remove('spinning');
-      if (elements.spinWheelPointer) elements.spinWheelPointer.classList.remove('ticking');
-      if (elements.spinWheelBtn) {
-        elements.spinWheelBtn.disabled = false;
-        elements.spinWheelBtn.innerHTML = '<span>10% OFF</span><small>spin again</small>';
-      }
-      if (elements.spinWheelResult) elements.spinWheelResult.classList.add('show');
-      applyWheelReward();
-      if (typeof showToast === 'function') {
-        showToast('You won 10% off! Code DEEPSENSE10 is applied to your cart.', '&#127881;');
-      }
-    }, 5600);
+    scratchCtx = canvas.getContext('2d');
+    scratchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawScratchCover(scratchCtx, rect.width, rect.height);
   }
 
-  function setupSpinWheel() {
-    buildWheelPegs();
-    if (elements.spinWheelBtn) {
-      elements.spinWheelBtn.addEventListener('click', spinWheel);
+  function drawScratchCover(ctx, w, h) {
+    // Red holiday cover
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#e11d2e');
+    grad.addColorStop(0.5, '#b30f1f');
+    grad.addColorStop(1, '#8c0a16');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle diagonal stripes
+    ctx.globalAlpha = 0.06;
+    ctx.fillStyle = '#ffffff';
+    for (let x = -h; x < w; x += 30) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + h, h);
+      ctx.lineTo(x + h + 15, h);
+      ctx.lineTo(x + 15, 0);
+      ctx.closePath();
+      ctx.fill();
     }
+    ctx.globalAlpha = 1;
+
+    // Snowflake-ish dots
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    for (let i = 0; i < 24; i++) {
+      const sx = Math.random() * w;
+      const sy = Math.random() * h;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Gift emoji + label
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.font = '30px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('\u{1F381}', w / 2, h / 2 - 46);
+    ctx.font = '800 20px Inter, system-ui, sans-serif';
+    ctx.fillText('SCRATCH', w / 2, h / 2 - 10);
+    ctx.fillText('HERE', w / 2, h / 2 + 14);
+  }
+
+  function scratchPoint(clientX, clientY) {
+    if (!scratchCanvasEl || !scratchCtx) return;
+    const rect = scratchCanvasEl.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    scratchCtx.globalCompositeOperation = 'destination-out';
+    scratchCtx.beginPath();
+    scratchCtx.arc(x, y, 22, 0, Math.PI * 2);
+    scratchCtx.fill();
+  }
+
+  function scratchProgress() {
+    if (!scratchCanvasEl || !scratchCtx) return 0;
+    const data = scratchCtx.getImageData(0, 0, scratchCanvasEl.width, scratchCanvasEl.height);
+    const px = data.data;
+    let clear = 0;
+    const total = px.length / 4;
+    for (let i = 3; i < px.length; i += 4) {
+      if (px[i] === 0) clear++;
+    }
+    return clear / total;
+  }
+
+  function revealScratch() {
+    if (scratchRevealed) return;
+    scratchRevealed = true;
+    if (scratchCanvasEl) scratchCanvasEl.classList.add('is-revealed');
+    if (elements.spinWheelResult) elements.spinWheelResult.classList.add('show');
+    const note = document.getElementById('scratchProgressNote');
+    if (note) note.textContent = 'Code revealed! Claim your reward below.';
+    applyScratchReward();
+    if (typeof showToast === 'function') {
+      showToast('You unlocked 10% off! Code ' + CHRISTMAS_CODE + ' is applied to your cart.', '\u{1F384}');
+    }
+  }
+
+  function bindScratch(canvas) {
+    let scratching = false;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      scratching = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      scratchPoint(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!scratching) return;
+      scratchPoint(e.clientX, e.clientY);
+    });
+
+    function endScratch() {
+      if (!scratching) return;
+      scratching = false;
+      if (scratchProgress() > 0.45) revealScratch();
+    }
+
+    canvas.addEventListener('pointerup', endScratch);
+    canvas.addEventListener('pointercancel', endScratch);
+  }
+
+  function setupScratchCard() {
     if (elements.spinWheelTrigger) {
       elements.spinWheelTrigger.addEventListener('click', openSpinWheel);
     }
@@ -876,7 +1001,10 @@
       if (e.key === 'Escape') closeSpinWheel();
     });
 
-    // Greet every visitor with the wheel shortly after loading in.
+    const canvas = document.getElementById('scratchCanvas');
+    if (canvas) bindScratch(canvas);
+
+    // Greet every visitor with the scratch card shortly after loading in.
     window.setTimeout(openSpinWheel, 850);
   }
 
@@ -1343,9 +1471,9 @@
         if (!code) return;
 
         // Verify coupon
-        if (code === 'deepsense10' || code === 'ud2025' || code === 'deepsense5' || code === 'polofn16' || code === 'claude5') {
+        if (code === 'deepsense10' || code === 'ud2025' || code === 'deepsense5' || code === 'polofn16' || code === 'claude5' || code === 'deepsensechristmas10') {
           state.appliedCoupon = code.toUpperCase();
-          state.discountRate = (code === 'ud2025') ? 0.15 : ((code === 'deepsense10') ? 0.10 : 0.05);
+          state.discountRate = (code === 'ud2025') ? 0.15 : ((code === 'deepsense10' || code === 'deepsensechristmas10') ? 0.10 : 0.05);
           elements.couponMessage.textContent = `Promo code "${state.appliedCoupon}" applied: ${(state.discountRate * 100).toFixed(0)}% discount!`;
           elements.couponMessage.className = 'coupon-msg success';
           if (typeof showToast === 'function') showToast(`Promo code applied: ${(state.discountRate * 100).toFixed(0)}% off!`);
