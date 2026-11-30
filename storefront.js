@@ -631,26 +631,7 @@
     return state.products.find(p => String(p.id) === id) || state.products[0] || null;
   }
 
-  function renderSpotlight(direction = 0) {
-    if (!elements.spotlightSection || !elements.spotlightSlide) return;
-
-    const prod = spotlightProduct();
-    if (!prod) {
-      elements.spotlightSection.style.display = 'none';
-      return;
-    }
-    elements.spotlightSection.style.display = '';
-
-    // Spawn directional 3D outgoing ghost when switching between products
-    if (direction !== 0 && elements.spotlightViewport && elements.spotlightSlide.children.length > 0) {
-      elements.spotlightViewport.querySelectorAll('.spotlight-slide-ghost').forEach(el => el.remove());
-      const ghost = document.createElement('div');
-      ghost.className = `spotlight-slide-ghost ${direction > 0 ? 'dir-next' : 'dir-prev'}`;
-      ghost.innerHTML = elements.spotlightSlide.innerHTML;
-      elements.spotlightViewport.appendChild(ghost);
-      window.setTimeout(() => ghost.remove(), 440);
-    }
-
+  function spotlightCardHTML(prod) {
     const img = getProductImage(prod);
     const minPrice = (prod.variants && prod.variants.length > 0)
       ? Math.min(...prod.variants.map(v => typeof v.price === 'number' ? v.price : parseFloat(v.price || 0)))
@@ -660,44 +641,72 @@
     const statusText = prod.status_text || prod.status || 'Undetected';
     const statusColor = prod.status_color || '#10b981';
 
-    elements.spotlightSlide.classList.remove('dir-next', 'dir-prev');
-    void elements.spotlightSlide.offsetWidth;
-    if (direction !== 0) {
-      elements.spotlightSlide.classList.add(direction > 0 ? 'dir-next' : 'dir-prev');
-    }
-
-    elements.spotlightSlide.innerHTML = `
-      <div class="spotlight-card">
-        <div class="spotlight-media">
-          <img src="${escapeHtml(img)}" alt="${escapeHtml(prod.name)}" onerror="this.onerror=null; this.src='assets/fortnite.svg';">
-          <span class="spotlight-badge" style="color:${escapeHtml(statusColor)}; border-color:${escapeHtml(statusColor)}70;">
-            <span style="width:6px;height:6px;border-radius:50%;background:${escapeHtml(statusColor)};box-shadow:0 0 6px ${escapeHtml(statusColor)};"></span>
-            ${escapeHtml(statusText)}
-          </span>
+    return `
+      <div class="spotlight-media">
+        <img src="${escapeHtml(img)}" alt="${escapeHtml(prod.name)}" onerror="this.onerror=null; this.src='assets/fortnite.svg';">
+        <span class="spotlight-badge" style="color:${escapeHtml(statusColor)}; border-color:${escapeHtml(statusColor)}70;">
+          <span style="width:6px;height:6px;border-radius:50%;background:${escapeHtml(statusColor)};box-shadow:0 0 6px ${escapeHtml(statusColor)};"></span>
+          ${escapeHtml(statusText)}
+        </span>
+      </div>
+      <div class="spotlight-info">
+        <div class="spotlight-meta">
+          <span class="spotlight-cat">${escapeHtml(prod.category || 'Software')}</span>
+          <span class="spotlight-status"><i></i> In stock &amp; ready</span>
         </div>
-        <div class="spotlight-info">
-          <div class="spotlight-meta">
-            <span class="spotlight-cat">${escapeHtml(prod.category || 'Software')}</span>
-            <span class="spotlight-status"><i></i> In stock &amp; ready</span>
-          </div>
-          <h3 class="spotlight-title">${escapeHtml(prod.name)}</h3>
-          <p class="spotlight-desc">${escapeHtml(desc)}</p>
-          <div class="spotlight-features">
-            ${features.map(f => `<span class="spotlight-feature">${escapeHtml(f)}</span>`).join('') || '<span class="spotlight-feature">Instant key delivery</span>'}
-          </div>
-        </div>
-        <div class="spotlight-buy">
-          <span class="spotlight-starting">Starting at</span>
-          <strong class="spotlight-price"><span>$</span>${minPrice.toFixed(2)}</strong>
-          <button class="btn btn-primary btn-sm" type="button" data-spotlight-buy="${escapeHtml(prod.id)}">Buy Now</button>
-          <button class="btn btn-outline btn-sm" type="button" data-spotlight-view="${escapeHtml(prod.id)}">Details</button>
+        <h3 class="spotlight-title">${escapeHtml(prod.name)}</h3>
+        <p class="spotlight-desc">${escapeHtml(desc)}</p>
+        <div class="spotlight-features">
+          ${features.map(f => `<span class="spotlight-feature">${escapeHtml(f)}</span>`).join('') || '<span class="spotlight-feature">Instant key delivery</span>'}
         </div>
       </div>
+      <div class="spotlight-buy">
+        <span class="spotlight-starting">Starting at</span>
+        <strong class="spotlight-price"><span>$</span>${minPrice.toFixed(2)}</strong>
+        <button class="btn btn-primary btn-sm" type="button" data-spotlight-buy="${escapeHtml(prod.id)}">Buy Now</button>
+        <button class="btn btn-outline btn-sm" type="button" data-spotlight-view="${escapeHtml(prod.id)}">Details</button>
+      </div>
     `;
+  }
 
-    elements.spotlightSlide.querySelectorAll('[data-spotlight-buy], [data-spotlight-view]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.spotlightBuy || btn.dataset.spotlightView;
+  function renderSpotlight() {
+    if (!elements.spotlightSection || !elements.spotlightSlide) return;
+
+    syncSpotlightOrder();
+    const ids = spotlight.order;
+    if (ids.length === 0) {
+      elements.spotlightSection.style.display = 'none';
+      return;
+    }
+    elements.spotlightSection.style.display = '';
+
+    const total = ids.length;
+
+    elements.spotlightSlide.innerHTML = ids.map((id, i) => {
+      const prod = state.products.find(p => String(p.id) === String(id));
+      if (!prod) return '';
+
+      let offset = i - spotlight.index;
+      if (offset > total / 2) offset -= total;
+      if (offset < -total / 2) offset += total;
+
+      const distance = Math.min(Math.abs(offset), 3);
+      const isActive = offset === 0;
+      const isHidden = Math.abs(offset) > 2;
+
+      return `
+        <div class="spotlight-item ${isActive ? 'is-active' : ''} ${isHidden ? 'is-hidden' : ''}" style="--offset:${offset}; --distance:${distance}; z-index:${20 - Math.abs(offset)};">
+          <div class="spotlight-card" data-spotlight-id="${escapeHtml(id)}">
+            ${spotlightCardHTML(prod)}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    elements.spotlightSlide.querySelectorAll('.spotlight-card').forEach(card => {
+      card.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-spotlight-buy], [data-spotlight-view]');
+        const id = btn ? (btn.dataset.spotlightBuy || btn.dataset.spotlightView) : card.dataset.spotlightId;
         const target = state.products.find(p => String(p.id) === String(id));
         if (target) openProductModal(target.id);
       });
@@ -711,9 +720,8 @@
         dot.addEventListener('click', () => {
           const nextIdx = parseInt(dot.dataset.spotlightIndex, 10) || 0;
           if (nextIdx === spotlight.index) return;
-          const dir = nextIdx > spotlight.index ? 1 : -1;
           spotlight.index = nextIdx;
-          renderSpotlight(dir);
+          renderSpotlight();
           restartSpotlightTimer();
         });
       });
@@ -724,7 +732,7 @@
     if (spotlight.order.length === 0) return;
     const total = spotlight.order.length;
     spotlight.index = (spotlight.index + direction + total) % total;
-    renderSpotlight(direction >= 0 ? 1 : -1);
+    renderSpotlight();
     restartSpotlightTimer();
   }
 
@@ -734,7 +742,7 @@
     const pool = spotlight.order.filter(id => id !== currentId);
     const pick = pool[Math.floor(Math.random() * pool.length)];
     spotlight.index = spotlight.order.indexOf(pick);
-    renderSpotlight(1);
+    renderSpotlight();
     restartSpotlightTimer();
   }
 
@@ -743,7 +751,7 @@
     spotlight.timer = setInterval(() => {
       if (spotlight.order.length < 2) return;
       spotlight.index = (spotlight.index + 1) % spotlight.order.length;
-      renderSpotlight(1);
+      renderSpotlight();
     }, 6500);
   }
 
