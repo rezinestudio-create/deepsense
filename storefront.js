@@ -1116,7 +1116,9 @@
               <div class="v-radial-glow"></div>
             </div>
             <div class="v-media-video-view hidden" id="vMediaVideoView">
-              <iframe id="vVideoFrame" src="" title="Software Showcase" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen class="v-video-frame"></iframe>
+              <video id="vVideoFrame" class="v-video-frame" controls playsinline preload="none" poster="">
+                <source src="showcase.mp4" type="video/mp4">
+              </video>
             </div>
           </div>
           <button class="v-showcase-btn" id="vShowcaseToggle" type="button">
@@ -1257,14 +1259,14 @@
           mediaImgView.classList.add('hidden');
           mediaVidView.classList.remove('hidden');
           showcaseLabel.textContent = 'Show Product';
-          if (videoFrame && !videoFrame.src) {
-            videoFrame.src = 'https://www.youtube-nocookie.com/embed/fD3lE5Hw8YQ?autoplay=1';
+          if (videoFrame) {
+            videoFrame.play().catch(() => {});
           }
         } else {
           mediaVidView.classList.add('hidden');
           mediaImgView.classList.remove('hidden');
           showcaseLabel.textContent = 'Show Showcase';
-          if (videoFrame) videoFrame.src = '';
+          if (videoFrame) videoFrame.pause();
         }
       });
     }
