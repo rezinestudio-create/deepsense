@@ -640,6 +640,7 @@
     const statusColor = prod.status_color || '#10b981';
 
     return `
+      <span class="spotlight-flare" aria-hidden="true"></span>
       <div class="spotlight-media">
         <img src="${escapeHtml(img)}" alt="${escapeHtml(prod.name)}" onerror="this.onerror=null; this.src='assets/fortnite.svg';">
         <span class="spotlight-badge" style="color:${escapeHtml(statusColor)}; border-color:${escapeHtml(statusColor)}70;">
