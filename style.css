@@ -835,6 +835,67 @@ input, textarea, select {
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.6);
 }
 
+/* Christmas lights strung across featured / best-seller product boxes */
+.product-lights {
+  position: absolute;
+  top: 4px;
+  left: 12px;
+  right: 12px;
+  height: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.product-lights::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.product-lights .bulb {
+  position: relative;
+  top: 4px;
+  width: 7px;
+  height: 10px;
+  border-radius: 50% 50% 45% 45%;
+  background: var(--bulb-color, #ff334b);
+  box-shadow:
+    0 0 6px var(--bulb-color, #ff334b),
+    0 0 13px var(--bulb-color, #ff334b);
+  transform: translateY(var(--sag, 0px));
+  animation: xmasTwinkle 2.8s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.24s);
+}
+
+.product-lights .bulb::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 1px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.28);
+  transform: translateX(-50%);
+}
+
+.product-lights .bulb:nth-child(4n + 1) { --bulb-color: #ff334b; }
+.product-lights .bulb:nth-child(4n + 2) { --bulb-color: #2ee66b; }
+.product-lights .bulb:nth-child(4n + 3) { --bulb-color: #ffd23f; }
+.product-lights .bulb:nth-child(4n + 4) { --bulb-color: #4aa8ff; }
+
+@keyframes xmasTwinkle {
+  0%, 100% { opacity: 1; filter: brightness(1.2); }
+  50% { opacity: 0.4; filter: brightness(0.85); }
+}
+
 .product-banner-wrapper {
   position: relative;
   width: 100%;
@@ -7648,175 +7709,6 @@ input:checked + .slider-round:before {
   transform: translateZ(20px);
 }
 
-/* 3D Hero Split & Hypervisor Core */
-.hero-split-3d {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.85fr);
-  align-items: center;
-  gap: 36px;
-}
-
-.hero-showcase-column {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 1200px;
-}
-
-.hero-3d-stage {
-  position: relative;
-  width: 340px;
-  height: 340px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  perspective: 1100px;
-  transform-style: preserve-3d;
-}
-
-.hero-3d-glow {
-  position: absolute;
-  width: 240px;
-  height: 240px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 31, 56, 0.32) 0%, rgba(255, 31, 56, 0.08) 45%, transparent 72%);
-  filter: blur(18px);
-  pointer-events: none;
-}
-
-.hero-orbit-ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 1px dashed rgba(255, 31, 56, 0.35);
-  pointer-events: none;
-  transform-style: preserve-3d;
-}
-
-.hero-orbit-ring.orbit-1 {
-  width: 280px;
-  height: 280px;
-  animation: orbitSpin1 14s linear infinite;
-}
-
-.hero-orbit-ring.orbit-2 {
-  width: 326px;
-  height: 326px;
-  border-color: rgba(255, 255, 255, 0.14);
-  animation: orbitSpin2 19s linear infinite;
-}
-
-@keyframes orbitSpin1 {
-  from { transform: rotateX(68deg) rotateY(18deg) rotateZ(0deg); }
-  to { transform: rotateX(68deg) rotateY(18deg) rotateZ(360deg); }
-}
-
-@keyframes orbitSpin2 {
-  from { transform: rotateX(58deg) rotateY(-24deg) rotateZ(360deg); }
-  to { transform: rotateX(58deg) rotateY(-24deg) rotateZ(0deg); }
-}
-
-.hero-3d-rig {
-  width: 146px;
-  height: 146px;
-  transform-style: preserve-3d;
-  transition: transform 180ms ease-out;
-}
-
-.hypervisor-cube {
-  width: 100%;
-  height: 100%;
-  position: relative;
-  transform-style: preserve-3d;
-  animation: hypervisorSpin 15s linear infinite;
-}
-
-.hero-3d-stage:hover .hypervisor-cube {
-  animation-play-state: paused;
-}
-
-@keyframes hypervisorSpin {
-  0% { transform: rotateX(-18deg) rotateY(0deg); }
-  50% { transform: rotateX(18deg) rotateY(180deg); }
-  100% { transform: rotateX(-18deg) rotateY(360deg); }
-}
-
-.cube-face {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 31, 56, 0.55);
-  background: linear-gradient(145deg, rgba(24, 14, 19, 0.92), rgba(10, 10, 14, 0.94));
-  box-shadow: inset 0 0 26px rgba(255, 31, 56, 0.18), 0 0 24px rgba(255, 31, 56, 0.14);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 1.4px;
-  color: #ffffff;
-  text-shadow: 0 0 12px rgba(255, 31, 56, 0.45);
-  backface-visibility: hidden;
-}
-
-.cube-logo {
-  width: 44px;
-  height: 44px;
-  object-fit: contain;
-  filter: drop-shadow(0 0 12px rgba(255, 31, 56, 0.65));
-}
-
-.face-front  { transform: translateZ(73px); }
-.face-back   { transform: rotateY(180deg) translateZ(73px); }
-.face-right  { transform: rotateY(90deg) translateZ(73px); }
-.face-left   { transform: rotateY(-90deg) translateZ(73px); }
-.face-top    { transform: rotateX(90deg) translateZ(73px); }
-.face-bottom { transform: rotateX(-90deg) translateZ(73px); }
-
-.hero-3d-float-card {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 13px;
-  border-radius: var(--radius-full);
-  background: rgba(14, 14, 19, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(10px);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.7px;
-  color: var(--text-white);
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.55);
-  pointer-events: none;
-}
-
-.hero-3d-float-card.float-top {
-  top: 18px;
-  right: 6px;
-  transform: translateZ(46px);
-  animation: floatBob 4.2s ease-in-out infinite;
-}
-
-.hero-3d-float-card.float-bottom {
-  bottom: 18px;
-  left: 6px;
-  transform: translateZ(46px);
-  animation: floatBob 4.2s ease-in-out infinite reverse;
-}
-
-.hero-3d-float-card .float-accent {
-  color: var(--color-orange);
-  font-family: var(--font-mono);
-}
-
-@keyframes floatBob {
-  0%, 100% { transform: translateY(0) translateZ(46px); }
-  50% { transform: translateY(-7px) translateZ(56px); }
-}
-
 /* Interactive 3D Tilt & Specular Sheen on Storefront Cards */
 .product-card,
 .pillar-card,
@@ -8134,19 +8026,6 @@ input:checked + .slider-round:before {
 
 /* Responsive adjustments */
 @media (max-width: 960px) {
-  .hero-split-3d {
-    grid-template-columns: 1fr !important;
-  }
-  .hero-showcase-column {
-    order: -1;
-    margin-bottom: 10px;
-  }
-  .hero-3d-stage {
-    width: 260px;
-    height: 260px;
-  }
-  .hero-orbit-ring.orbit-1 { width: 220px; height: 220px; }
-  .hero-orbit-ring.orbit-2 { width: 254px; height: 254px; }
   .reviews-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -8161,12 +8040,12 @@ input:checked + .slider-round:before {
   .tab-pane,
   .spotlight-slide,
   .spotlight-slide-ghost,
-  .hypervisor-cube,
-  .hero-orbit-ring,
-  .hero-3d-float-card,
   .just-bought-card.is-switching-3d,
   .wheel-pointer.ticking {
     animation: none !important;
     transition: none !important;
+  }
+  .product-lights .bulb {
+    animation: none !important;
   }
 }

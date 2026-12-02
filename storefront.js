@@ -1226,6 +1226,16 @@
     return 'assets/fortnite.svg';
   }
 
+  // Festive string lights for featured / best-seller product boxes.
+  function christmasLightsHTML() {
+    const sag = [0, 1, 2.5, 3.5, 4, 3.5, 2.5, 1, 0];
+    return `
+      <div class="product-lights" aria-hidden="true">
+        ${sag.map((offset, index) => `<span class="bulb" style="--i:${index}; --sag:${offset}px;"></span>`).join('')}
+      </div>
+    `;
+  }
+
   // Render Product Card HTML - Matches Uploaded Reference Exactly
   function createProductCardHTML(p) {
     const minPrice = (p.variants && p.variants.length > 0)
@@ -1235,9 +1245,11 @@
     const img = getProductImage(p);
     const statusText = p.status_text || p.status || 'Undetected';
     const statusColor = p.status_color || '#10b981';
+    const festive = !!(p.bestseller || p.featured);
 
     return `
-      <div class="product-card" data-product-id="${p.id}">
+      <div class="product-card${festive ? ' product-card-festive' : ''}" data-product-id="${p.id}">
+        ${festive ? christmasLightsHTML() : ''}
         <!-- 3D Box Banner Container with Radial Glow and Undetected Badge -->
         <div class="product-banner-wrapper" data-product-id="${p.id}">
           <img src="${img}" alt="${p.name}" class="product-banner-img" onerror="this.onerror=null; this.src='assets/fortnite.svg';">
@@ -3246,21 +3258,6 @@
         activeCard = null;
       }
     });
-
-    // Interactive 3D Hero Hypervisor Rig
-    const heroStage = document.getElementById('hero3dStage');
-    const heroRig = document.getElementById('hero3dRig');
-    if (heroStage && heroRig) {
-      heroStage.addEventListener('mousemove', (e) => {
-        const rect = heroStage.getBoundingClientRect();
-        const px = (e.clientX - rect.left) / rect.width - 0.5;
-        const py = (e.clientY - rect.top) / rect.height - 0.5;
-        heroRig.style.transform = `rotateX(${(-py * 24).toFixed(1)}deg) rotateY(${(px * 28).toFixed(1)}deg)`;
-      });
-      heroStage.addEventListener('mouseleave', () => {
-        heroRig.style.transform = '';
-      });
-    }
   }
 
   // Start application on DOM Ready
