@@ -26,6 +26,7 @@
     keys: {},
     recentPurchases: [],
     adventRewards: [],
+    grants: [],
     updatedAt: null
   };
 
@@ -826,8 +827,8 @@
     error: ''
   };
 
-  // Public promo codes. Keep in sync with the server-side allow-list in
-  // api/order.js so the browser can never invent its own discount.
+  // Public promo codes. Keep in sync with PUBLIC_COUPONS in lib/store.js.
+  // Owner grants (GRANT-XXXXXX) are private and validated by the server.
   const BASE_COUPONS = {
     deepsense10: 0.10,
     deepsense5: 0.05,
@@ -843,6 +844,11 @@
 
     if (BASE_COUPONS[code] != null) {
       return { code: code.toUpperCase(), rate: BASE_COUPONS[code] };
+    }
+
+    // Owner-issued grants carry their percentage on the server only.
+    if (/^grant-[a-z0-9]{6}$/.test(code)) {
+      return { code: code.toUpperCase(), rate: 0, server: true };
     }
 
     const match = /^advent(\d{1,2})$/.exec(code);
@@ -1061,6 +1067,9 @@
   // A better manual coupon is never downgraded; a reset streak clears an
   // Advent code that is no longer valid.
   function syncAdventDiscount() {
+    // Never downgrade an owner-issued grant to an Advent reward.
+    if (state.appliedCoupon && /^GRANT-/i.test(state.appliedCoupon)) return;
+
     const active = adventState.status && adventState.status.activeReward;
     if (active && active.type === 'discount') {
       const rate = active.percent / 100;
@@ -1608,9 +1617,10 @@
       if (e.target === elements.cartOverlay) closeCart();
     });
 
-    // Apply Coupon Code (public promos + account-locked Advent rewards)
+    // Apply Coupon Code (public promos, account-locked Advent rewards, and
+    // owner-issued grants that are verified against the signed-in email).
     if (elements.applyCouponBtn) {
-      elements.applyCouponBtn.addEventListener('click', () => {
+      elements.applyCouponBtn.addEventListener('click', async () => {
         const rawCode = (elements.couponInput.value || '').trim();
         if (!rawCode) return;
 
@@ -1621,6 +1631,21 @@
         } else if (resolved.error) {
           elements.couponMessage.textContent = resolved.error;
           elements.couponMessage.className = 'coupon-msg error';
+        } else if (resolved.server) {
+          const email = (customerSession && customerSession.email) || '';
+          if (!email) {
+            elements.couponMessage.textContent = 'Log in to your account, or apply this owner code at checkout where you enter your delivery email.';
+            elements.couponMessage.className = 'coupon-msg error';
+            return;
+          }
+          try {
+            const quote = await orderApi('previewCoupon', { coupon: resolved.code, email });
+            applyPromo(quote.coupon, quote.rate, 'Owner grant');
+            if (typeof showToast === 'function') showToast(`Owner grant applied: ${Math.round(quote.rate * 100)}% off!`);
+          } catch (error) {
+            elements.couponMessage.textContent = error.message || 'This owner grant could not be verified.';
+            elements.couponMessage.className = 'coupon-msg error';
+          }
         } else {
           applyPromo(resolved.code, resolved.rate, 'Promo code');
           if (typeof showToast === 'function') showToast(`Promo code applied: ${Math.round(resolved.rate * 100)}% off!`);
@@ -1778,9 +1803,31 @@
     let currentDiscountRate = state.discountRate || 0;
     let appliedCouponCode = state.appliedCoupon || '';
     let selectedPaymentGateway = 'CASHAPP';
+    let checkoutRendered = false;
+
+    // Applying a coupon re-renders the checkout. Keep the details the customer
+    // already typed so a grant code does not wipe their email or password.
+    const checkoutDraft = {
+      email: (customerSession && customerSession.email) || '',
+      password: '',
+      discord: '',
+      joined: false
+    };
 
     function renderCheckoutView() {
       resetOrderChecker();
+
+      if (checkoutRendered) {
+        const liveEmail = document.getElementById('coEmail');
+        if (liveEmail) checkoutDraft.email = liveEmail.value;
+        const livePassword = document.getElementById('coPassword');
+        if (livePassword) checkoutDraft.password = livePassword.value;
+        const liveDiscord = document.getElementById('coDiscord');
+        if (liveDiscord) checkoutDraft.discord = liveDiscord.value;
+        const liveJoined = document.getElementById('coJoinedDiscord');
+        if (liveJoined) checkoutDraft.joined = liveJoined.checked;
+      }
+      checkoutRendered = true;
 
       const enabledGateways = getStoredPayments().filter(gateway => gateway && gateway.enabled);
       if (!enabledGateways.some(gateway => gateway.id === selectedPaymentGateway)) {
@@ -1878,7 +1925,7 @@
                   <span>Delivery Email Address</span>
                   <span class="req">* Required</span>
                 </label>
-                <input type="email" id="coEmail" class="checkout-input" placeholder="e.g. your-email@gmail.com" required autocomplete="email" value="${customerSession && customerSession.email ? escapeHtml(customerSession.email) : ''}">
+                <input type="email" id="coEmail" class="checkout-input" placeholder="e.g. your-email@gmail.com" required autocomplete="email" value="${escapeHtml(checkoutDraft.email)}">
                 <span class="checkout-hint">Your private license key, loader download link, and setup guide will be dispatched here.</span>
               </div>
 
@@ -1887,7 +1934,7 @@
                   <span>Customer Panel Password</span>
                   <span class="req">* New customers</span>
                 </label>
-                <input type="password" id="coPassword" class="checkout-input" placeholder="At least 8 characters" minlength="8" maxlength="128" autocomplete="new-password">
+                <input type="password" id="coPassword" class="checkout-input" placeholder="At least 8 characters" minlength="8" maxlength="128" autocomplete="new-password" value="${escapeHtml(checkoutDraft.password)}">
                 <span class="checkout-hint" id="coPasswordHint">Choose a password to log in and see your orders and keys. Already registered? Your existing password stays the same.</span>
               </div>
 
@@ -1896,7 +1943,7 @@
                   <span>Discord Tag / Handle</span>
                   <span class="req" id="coDiscordReq" style="${needDiscord ? '' : 'display: none;'}">* Required</span>
                 </label>
-                <input type="text" id="coDiscord" class="checkout-input" placeholder="e.g. username#0000 or @handle" ${needDiscord ? 'required' : ''}>
+                <input type="text" id="coDiscord" class="checkout-input" placeholder="e.g. username#0000 or @handle" ${needDiscord ? 'required' : ''} value="${escapeHtml(checkoutDraft.discord)}">
                 <span class="checkout-hint" id="coDiscordHint">${needDiscord
                   ? 'Required for this payment method. Join the Discord first - staff verifies your payment there.'
                   : 'Optional. Used for customer VIP role assignment in discord.gg/deepsense.'}</span>
@@ -1917,7 +1964,7 @@
                 <a href="${ENEBA_CARD_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" id="coEnebaBtn" style="${isCardGateway(selectedGateway) ? '' : 'display: none;'}">Buy Gift Card on Eneba &rarr;</a>
                 <a href="${DISCORD_URL}" target="_blank" rel="noopener noreferrer" class="btn btn-discord btn-sm">Join Discord &rarr;</a>
                 <label class="checkout-discord-confirm">
-                  <input type="checkbox" id="coJoinedDiscord">
+                  <input type="checkbox" id="coJoinedDiscord" ${checkoutDraft.joined ? 'checked' : ''}>
                   <span>I have joined discord.gg/deepsense and will open a ticket to verify my payment.</span>
                 </label>
               </div>
@@ -2096,11 +2143,44 @@
       const couponFeedback = document.getElementById('checkoutCouponFeedback');
 
       if (couponBtn && couponInput) {
-        couponBtn.addEventListener('click', () => {
+        couponBtn.addEventListener('click', async () => {
           const rawCode = couponInput.value.trim();
           if (!rawCode) return;
 
           const resolved = resolvePromoCode(rawCode);
+
+          // Owner-issued grants are private, so the rate comes from the server
+          // after it checks the code against the entered delivery email.
+          if (resolved && resolved.server) {
+            const emailInput = document.getElementById('coEmail');
+            const email = ((emailInput && emailInput.value) || '').trim();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+              couponFeedback.style.color = '#ef4444';
+              couponFeedback.textContent = 'Enter your delivery email above first so we can verify this code.';
+              return;
+            }
+            couponBtn.disabled = true;
+            try {
+              const quote = await orderApi('previewCoupon', { coupon: resolved.code, email });
+              appliedCouponCode = quote.coupon;
+              currentDiscountRate = quote.rate;
+              state.appliedCoupon = appliedCouponCode;
+              state.discountRate = currentDiscountRate;
+              renderCheckoutView();
+              const freshFeedback = document.getElementById('checkoutCouponFeedback');
+              if (freshFeedback) {
+                freshFeedback.style.color = '#10b981';
+                freshFeedback.textContent = `Owner grant "${appliedCouponCode}" applied (${Math.round(currentDiscountRate * 100)}% off)!`;
+              }
+              if (typeof showToast === 'function') showToast(`Owner grant applied: ${Math.round(currentDiscountRate * 100)}% off!`);
+            } catch (error) {
+              couponBtn.disabled = false;
+              couponFeedback.style.color = '#ef4444';
+              couponFeedback.textContent = error.message || 'This owner grant could not be verified.';
+            }
+            return;
+          }
+
           if (!resolved) {
             couponFeedback.style.color = '#ef4444';
             couponFeedback.textContent = 'Invalid or expired promotional code.';
@@ -2112,10 +2192,13 @@
             currentDiscountRate = resolved.rate;
             state.appliedCoupon = appliedCouponCode;
             state.discountRate = currentDiscountRate;
-            couponFeedback.style.color = '#10b981';
-            couponFeedback.textContent = `Promo code "${appliedCouponCode}" applied (${Math.round(currentDiscountRate * 100)}% off)!`;
-            if (typeof showToast === 'function') showToast(`Promo code applied: ${Math.round(currentDiscountRate * 100)}% off!`);
             renderCheckoutView();
+            const freshFeedback = document.getElementById('checkoutCouponFeedback');
+            if (freshFeedback) {
+              freshFeedback.style.color = '#10b981';
+              freshFeedback.textContent = `Promo code "${appliedCouponCode}" applied (${Math.round(currentDiscountRate * 100)}% off)!`;
+            }
+            if (typeof showToast === 'function') showToast(`Promo code applied: ${Math.round(currentDiscountRate * 100)}% off!`);
           }
         });
       }
@@ -3391,6 +3474,7 @@
     sharedState.products = clone(data.products || []);
     sharedState.payments = clone(data.payments || []);
     sharedState.keys = clone(data.keys || {});
+    sharedState.grants = clone(data.grants || []);
     sharedState.updatedAt = data.updatedAt || null;
     state.products = clone(sharedState.products);
     loadProducts();
@@ -3640,7 +3724,16 @@
     balanceFeedback: document.getElementById('balanceFormFeedback'),
     balancesList: document.getElementById('ownerBalancesList'),
     balanceLedgerList: document.getElementById('ownerBalanceLedgerList'),
-    refreshBalancesBtn: document.getElementById('ownerRefreshBalancesBtn')
+    refreshBalancesBtn: document.getElementById('ownerRefreshBalancesBtn'),
+    grantForm: document.getElementById('ownerGrantForm'),
+    grantEmail: document.getElementById('grantEmail'),
+    grantPercent: document.getElementById('grantPercent'),
+    grantExpiry: document.getElementById('grantExpiry'),
+    grantNote: document.getElementById('grantNote'),
+    grantFeedback: document.getElementById('grantFormFeedback'),
+    grantCreatedBox: document.getElementById('grantCreatedBox'),
+    grantsList: document.getElementById('ownerGrantsList'),
+    refreshGrantsBtn: document.getElementById('ownerRefreshGrantsBtn')
   };
 
   function updateOwnerButtonState() {
@@ -3734,6 +3827,12 @@
       if (e.target.closest('#ownerLoginModalClose')) closeOwnerLogin();
       if (e.target.closest('#ownerPanelModalClose')) closeOwnerDashboard();
 
+      const copyGrantBtn = e.target.closest('[data-copy-grant]');
+      if (copyGrantBtn) copyGrantCode(copyGrantBtn.dataset.copyGrant);
+
+      const revokeGrantBtn = e.target.closest('[data-revoke-grant]');
+      if (revokeGrantBtn) revokeOwnerGrant(revokeGrantBtn.dataset.revokeGrant);
+
       const toggle = e.target.closest('#togglePasswordVisibility');
       if (toggle) {
         const pwd = document.getElementById('ownerLoginPassword');
@@ -3813,6 +3912,7 @@
       ownerAddKeysForm: handleOwnerAddKeys,
       ownerPaymentsForm: handleOwnerSavePayments,
       ownerBalanceForm: handleOwnerBalanceSubmit,
+      ownerGrantForm: handleOwnerGrantSubmit,
       ownerChangePasswordForm: handleOwnerChangePassword
     };
     document.addEventListener('submit', (e) => {
@@ -3846,6 +3946,7 @@
         if (tab === 'products') renderOwnerProducts();
         if (tab === 'orders') renderOwnerOrders();
         if (tab === 'balances') renderOwnerBalances();
+        if (tab === 'grants') renderOwnerGrants();
       });
     });
 
@@ -3894,6 +3995,9 @@
     }
     if (ownerElements.refreshBalancesBtn) {
       ownerElements.refreshBalancesBtn.addEventListener('click', () => renderOwnerBalances());
+    }
+    if (ownerElements.refreshGrantsBtn) {
+      ownerElements.refreshGrantsBtn.addEventListener('click', () => refreshOwnerGrants());
     }
     if (ownerElements.ordersFilter) {
       ownerElements.ordersFilter.addEventListener('click', (e) => {
@@ -4070,6 +4174,7 @@
     renderOwnerPayments();
     renderOwnerOrders();
     renderOwnerBalances();
+    renderOwnerGrants();
   }
 
   function renderOwnerStats() {
@@ -4360,6 +4465,8 @@
           renderOwnerStats();
           renderOwnerProducts();
           await renderOwnerOrders();
+          // Rejected orders release their grant, so refresh the list/status.
+          await refreshOwnerGrants();
           if (action === 'fulfill') refreshRecentPurchases();
         } catch (error) {
           showToast(error.message || 'Could not update this order.', '⚠️');
@@ -4473,6 +4580,177 @@
       feedback.style.display = 'block';
     } finally {
       buttons.forEach(btn => { btn.disabled = false; });
+    }
+  }
+
+  // 1b. Owner Grants (single-use discount codes bound to one email)
+  function grantStatus(grant) {
+    if (grant.revokedAt) return 'revoked';
+    if (grant.usedAt) return 'used';
+    if (grant.expiresAt && Date.parse(grant.expiresAt) < Date.now()) return 'expired';
+    return 'active';
+  }
+
+  function formatGrantDate(value) {
+    const stamp = Date.parse(value);
+    return Number.isFinite(stamp) ? new Date(stamp).toLocaleDateString() : '';
+  }
+
+  function renderOwnerGrants() {
+    if (!ownerElements.grantsList) return;
+    const grants = Array.isArray(sharedState.grants) ? sharedState.grants : [];
+    if (grants.length === 0) {
+      ownerElements.grantsList.innerHTML = '<div class="owner-balance-empty">No owner grants yet. Create one above to hand a customer a discount.</div>';
+      return;
+    }
+
+    const sorted = [...grants].sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+
+    ownerElements.grantsList.innerHTML = sorted.map(grant => {
+      const status = grantStatus(grant);
+      const meta = [`${grant.percent}% off`, grant.note]
+        .filter(Boolean)
+        .map(value => escapeHtml(value))
+        .join(' &bull; ');
+      const dates = [
+        grant.createdAt ? `Created ${formatGrantDate(grant.createdAt)}` : '',
+        grant.expiresAt ? `Expires ${formatGrantDate(grant.expiresAt)}` : 'No expiry',
+        grant.usedAt ? `Used ${formatGrantDate(grant.usedAt)}` : ''
+      ].filter(Boolean).map(value => escapeHtml(value)).join(' &bull; ');
+
+      return `
+        <div class="owner-grant-row">
+          <div class="owner-grant-info">
+            <strong class="owner-grant-code">${escapeHtml(grant.code)}</strong>
+            <small>${escapeHtml(grant.email)} &bull; ${meta}</small>
+            <small>${dates}</small>
+          </div>
+          <div class="owner-grant-actions">
+            <span class="owner-grant-status ${status}">${status}</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-copy-grant="${escapeHtml(grant.code)}">Copy</button>
+            ${status === 'active' ? `<button type="button" class="btn btn-secondary btn-sm" data-revoke-grant="${escapeHtml(grant.code)}">Revoke</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function handleOwnerGrantSubmit(e) {
+    e.preventDefault();
+    const feedback = ownerElements.grantFeedback;
+    if (!feedback) return;
+    feedback.style.display = 'none';
+
+    const email = ((ownerElements.grantEmail && ownerElements.grantEmail.value) || '').trim();
+    const percent = Math.round(Number(ownerElements.grantPercent && ownerElements.grantPercent.value));
+    const days = Number(ownerElements.grantExpiry && ownerElements.grantExpiry.value);
+    const note = ((ownerElements.grantNote && ownerElements.grantNote.value) || '').trim();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      feedback.className = 'owner-alert error';
+      feedback.textContent = 'Enter a valid customer email address.';
+      feedback.style.display = 'block';
+      return;
+    }
+    if (!Number.isFinite(percent) || percent < 1 || percent > 100) {
+      feedback.className = 'owner-alert error';
+      feedback.textContent = 'The discount must be between 1% and 100%.';
+      feedback.style.display = 'block';
+      return;
+    }
+
+    const submit = ownerElements.grantForm
+      ? ownerElements.grantForm.querySelector('button[type="submit"]')
+      : null;
+    if (submit) submit.disabled = true;
+
+    try {
+      const data = await ownerApi('grant', {
+        email,
+        percent,
+        expiresInDays: Number.isFinite(days) ? days : 0,
+        note
+      });
+      applyOwnerPayload(data);
+      renderOwnerGrants();
+
+      const grant = data.grant || null;
+      if (grant && ownerElements.grantCreatedBox) {
+        ownerElements.grantCreatedBox.style.display = 'block';
+        ownerElements.grantCreatedBox.innerHTML = `
+          <div class="owner-grant-created-title">Grant created for <strong>${escapeHtml(grant.email)}</strong> &mdash; <strong>${grant.percent}% off</strong>${grant.expiresAt ? ` &bull; expires ${escapeHtml(formatGrantDate(grant.expiresAt))}` : ' &bull; no expiry'}</div>
+          <div class="owner-grant-created-row">
+            <span class="owner-grant-code">${escapeHtml(grant.code)}</span>
+            <button type="button" class="btn btn-primary btn-sm" data-copy-grant="${escapeHtml(grant.code)}">Copy code</button>
+          </div>
+          <p class="owner-grant-created-note">Send this code to the customer. It only works on <strong>${escapeHtml(grant.email)}</strong> and can be used once.</p>
+        `;
+      }
+
+      feedback.className = 'owner-alert success';
+      feedback.textContent = `Grant ${grant ? grant.code : ''} created for ${email}.`;
+      feedback.style.display = 'block';
+      if (ownerElements.grantNote) ownerElements.grantNote.value = '';
+      if (typeof showToast === 'function') showToast(`Grant code created for ${email}.`, '🎟️');
+    } catch (error) {
+      feedback.className = 'owner-alert error';
+      feedback.textContent = error.message || 'Could not create this grant.';
+      feedback.style.display = 'block';
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  }
+
+  async function copyGrantCode(code) {
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      if (typeof showToast === 'function') showToast(`Copied ${code} to clipboard.`, '📋');
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = code;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand('copy');
+        if (typeof showToast === 'function') showToast(`Copied ${code} to clipboard.`, '📋');
+      } catch {
+        if (typeof showToast === 'function') showToast(`Copy failed. Code: ${code}`, '⚠️');
+      }
+      document.body.removeChild(area);
+    }
+  }
+
+  async function revokeOwnerGrant(code) {
+    if (!code) return;
+    if (!confirm(`Revoke grant ${code}? The customer will no longer be able to use it.`)) return;
+    try {
+      const data = await ownerApi('revokeGrant', { code });
+      applyOwnerPayload(data);
+      renderOwnerGrants();
+      if (typeof showToast === 'function') showToast(`Grant ${code} revoked.`, '🚫');
+    } catch (error) {
+      if (typeof showToast === 'function') showToast(error.message || 'Could not revoke that grant.', '⚠️');
+    }
+  }
+
+  async function refreshOwnerGrants() {
+    if (ownerElements.grantsList) {
+      ownerElements.grantsList.innerHTML = '<div class="owner-loading">Loading grants...</div>';
+    }
+    try {
+      const data = await ownerApi('get');
+      applyOwnerPayload(data);
+      renderOwnerGrants();
+    } catch (error) {
+      if (ownerElements.grantsList) {
+        ownerElements.grantsList.innerHTML = `<div class="owner-alert error" style="display: block;">${escapeHtml(error.message || 'Could not load grants.')}</div>`;
+      }
     }
   }
 

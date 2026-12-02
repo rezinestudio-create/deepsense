@@ -1305,6 +1305,10 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="3"></rect><path d="M2 10h20"></path><circle cx="17" cy="15" r="1.5"></circle></svg>
           <span>Customer Balances</span>
         </button>
+        <button class="owner-tab-btn" data-tab="grants">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="5" x2="5" y2="19"></line><circle cx="6.5" cy="6.5" r="2.5"></circle><circle cx="17.5" cy="17.5" r="2.5"></circle></svg>
+          <span>Grant Discount</span>
+        </button>
         <button class="owner-tab-btn" data-tab="security">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
           <span>Owner Security</span>
@@ -1555,7 +1559,55 @@
           <div id="ownerBalanceLedgerList" class="owner-balance-ledger">Loading activity...</div>
         </div>
 
-        <!-- ================= TAB 6: SECURITY & RESET ================= -->
+        <!-- ================= TAB 6: GRANT DISCOUNT ================= -->
+        <div class="owner-tab-pane" id="ownerPane-grants">
+          <div class="owner-actions-top">
+            <div>
+              <h3 style="font-size: 16px; font-weight: 700; color: #ffffff;">Grant a Customer Discount</h3>
+              <p style="font-size: 13px; color: #a1a1aa;">Create a single-use code locked to one customer email. Use 100% for a fully free order. Codes are verified on the server and are released again automatically if you reject the order.</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="ownerRefreshGrantsBtn" type="button">Refresh Grants</button>
+          </div>
+
+          <div class="owner-add-product-box" style="margin-bottom: 20px;">
+            <h4 style="font-size: 15px; font-weight: 700; margin-bottom: 12px; color: #ff3850;">New Owner Grant</h4>
+            <form id="ownerGrantForm" class="owner-balance-form">
+              <div class="owner-form-grid">
+                <div class="form-group">
+                  <label for="grantEmail">Customer email *</label>
+                  <input type="email" id="grantEmail" required placeholder="customer@example.com">
+                </div>
+                <div class="form-group">
+                  <label for="grantPercent">Discount (%) *</label>
+                  <input type="number" id="grantPercent" min="1" max="100" step="1" value="100" required>
+                </div>
+                <div class="form-group">
+                  <label for="grantExpiry">Valid for</label>
+                  <select id="grantExpiry">
+                    <option value="7">7 days</option>
+                    <option value="30" selected>30 days</option>
+                    <option value="90">90 days</option>
+                    <option value="0">No expiry</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="grantNote">Reason / note</label>
+                  <input type="text" id="grantNote" maxlength="200" placeholder="e.g. Free external reward">
+                </div>
+              </div>
+              <div class="owner-balance-actions">
+                <button type="submit" class="btn btn-primary btn-sm">Create Grant Code</button>
+              </div>
+              <div class="owner-alert" id="grantFormFeedback" style="display: none;"></div>
+              <div id="grantCreatedBox" class="owner-grant-created" style="display: none;"></div>
+            </form>
+          </div>
+
+          <h4 style="font-size: 14px; font-weight: 700; color: #ffffff; margin: 18px 0 10px;">Active &amp; Past Grants</h4>
+          <div id="ownerGrantsList" class="owner-grant-list">Loading grants...</div>
+        </div>
+
+        <!-- ================= TAB 7: SECURITY & RESET ================= -->
         <div class="owner-tab-pane" id="ownerPane-security">
           <div class="owner-security-grid">
             

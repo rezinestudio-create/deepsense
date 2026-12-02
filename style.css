@@ -5943,6 +5943,118 @@ input:checked + .slider-round:before {
   border-radius: 8px;
 }
 
+/* Owner discount grants */
+.owner-grant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.owner-grant-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: #111117;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #d4d4d8;
+}
+
+.owner-grant-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.owner-grant-info small {
+  font-size: 11px;
+  color: #71717a;
+  overflow-wrap: anywhere;
+}
+
+.owner-grant-code {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #10b981;
+}
+
+.owner-grant-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.owner-grant-status {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.owner-grant-status.active {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.owner-grant-status.used {
+  color: #a1a1aa;
+  background: rgba(161, 161, 170, 0.12);
+  border-color: rgba(161, 161, 170, 0.3);
+}
+
+.owner-grant-status.expired,
+.owner-grant-status.revoked {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.owner-grant-created {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px dashed rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.08);
+  border-radius: 10px;
+}
+
+.owner-grant-created-title {
+  font-size: 12px;
+  color: #d4d4d8;
+  margin-bottom: 8px;
+}
+
+.owner-grant-created-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.owner-grant-created-row .owner-grant-code {
+  font-size: 18px;
+}
+
+.owner-grant-created-note {
+  margin-top: 8px;
+  font-size: 11px;
+  color: #a1a1aa;
+  line-height: 1.5;
+}
+
 /* ===== Just bought (real fulfilled orders) ===== */
 .just-bought-section {
   background: rgba(9, 9, 12, 0.92);

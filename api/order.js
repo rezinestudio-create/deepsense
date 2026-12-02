@@ -16,6 +16,7 @@ import {
   readJson,
   readState,
   sanitizeCustomerAccounts,
+  sanitizeGrants,
   verifyPassword
 } from '../lib/store.js';
 
@@ -172,6 +173,7 @@ function validateCreate(body, state) {
     discountRate,
     total: Math.round(total * 100) / 100,
     coupon,
+    grantCode: discount.grantCode || '',
     status: 'pending',
     createdAt: new Date().toISOString(),
     verifiedAt: null,
@@ -211,14 +213,45 @@ export async function POST(request) {
           accounts[email] = createCustomerAccount(email, password);
         }
 
+        // A single-use owner grant is reserved by this order. If the owner
+        // rejects the order the grant is released again in the reject action.
+        let grants = sanitizeGrants(state && state.grants);
+        if (created.grantCode) {
+          const usedAt = new Date().toISOString();
+          grants = grants.map(grant => grant.code === created.grantCode
+            ? { ...grant, usedAt, usedOrderId: created.id }
+            : grant);
+        }
+
         return {
           ...(state || { products: [], payments: [], keys: {} }),
           orders: trimOrders(orders),
-          accounts
+          accounts,
+          grants
         };
       });
 
       return json({ ok: true, order: publicOrder(created) });
+    }
+
+    // Lets the cart display the correct percentage for an owner-issued grant
+    // without exposing the full grant list. Only a matching code + email pair
+    // returns a rate; everything else is rejected by the same validator that
+    // guards checkout.
+    if (action === 'previewCoupon') {
+      const email = text(body.email, 160);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return fail('Enter the delivery email that this code was granted to.', 400);
+      }
+      const state = await readState();
+      const coupon = text(body.coupon, 40).toUpperCase();
+      const discount = couponDiscountFor(state, email, coupon);
+      return json({
+        ok: true,
+        coupon: discount.code,
+        rate: discount.rate,
+        percent: Math.round(discount.rate * 100)
+      });
     }
 
     if (action === 'lookup') {
@@ -360,8 +393,16 @@ export async function POST(request) {
         order.delivery = null;
         orders[index] = order;
 
+        // Rejected orders never consumed the owner grant, so make it usable again.
+        let grants = sanitizeGrants(state.grants);
+        if (order.grantCode) {
+          grants = grants.map(grant => grant.usedOrderId === order.id
+            ? { ...grant, usedAt: null, usedOrderId: '' }
+            : grant);
+        }
+
         result = publicOrder(order);
-        return { ...state, orders };
+        return { ...state, orders, grants };
       });
 
       return json({ ok: true, order: result });

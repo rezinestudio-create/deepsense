@@ -3,12 +3,17 @@ import {
   fail,
   hashPassword,
   isEmailAllowed,
+  isValidEmail,
   json,
+  makeGrantCode,
+  MAX_GRANTS,
   mutateState,
+  normalizeEmail,
   ownerPayload,
   passwordFromRequest,
   readJson,
   readState,
+  sanitizeGrants,
   verifyPassword,
   writeState
 } from '../lib/store.js';
@@ -98,9 +103,72 @@ export async function POST(request) {
       return json(ownerPayload(state));
     }
 
+    if (action === 'grant') {
+      const email = normalizeEmail(body.email);
+      if (!isValidEmail(email)) {
+        return fail('Enter a valid customer email address.', 400);
+      }
+      const percent = Math.round(Number(body.percent));
+      if (!Number.isFinite(percent) || percent < 1 || percent > 100) {
+        return fail('The discount must be between 1% and 100%.', 400);
+      }
+      const note = String(body.note || '').trim().slice(0, 200);
+      const days = Number(body.expiresInDays);
+      const expiresAt = Number.isFinite(days) && days > 0
+        ? new Date(Date.now() + Math.min(days, 365) * 86400000).toISOString()
+        : null;
+
+      let grant = null;
+      state = await mutateState((current) => {
+        const grants = sanitizeGrants(current.grants);
+        if (grants.length >= MAX_GRANTS) {
+          const error = new Error('The grant list is full. Revoke or delete older grants before adding more.');
+          error.status = 409;
+          throw error;
+        }
+        grant = {
+          code: makeGrantCode(grants),
+          email,
+          percent,
+          note,
+          createdAt: new Date().toISOString(),
+          expiresAt,
+          usedAt: null,
+          usedOrderId: '',
+          revokedAt: null
+        };
+        return { ...current, grants: [grant, ...grants].slice(0, MAX_GRANTS) };
+      });
+
+      return json({ ok: true, grant, ...ownerPayload(state) });
+    }
+
+    if (action === 'revokeGrant') {
+      const code = String(body.code || '').trim().toUpperCase();
+      if (!code) return fail('Choose a grant to revoke.', 400);
+
+      let found = false;
+      state = await mutateState((current) => {
+        const grants = sanitizeGrants(current.grants).map(grant => {
+          if (grant.code !== code) return grant;
+          found = true;
+          // A used grant stays used; revoking only blocks future redemption.
+          if (grant.usedAt) return grant;
+          return { ...grant, revokedAt: grant.revokedAt || new Date().toISOString() };
+        });
+        return { ...current, grants };
+      });
+
+      if (!found) return fail('That grant code was not found.', 404);
+      return json({ ok: true, ...ownerPayload(state) });
+    }
+
     return fail('Unknown action.', 400);
   } catch (error) {
     console.error('Owner API error:', error);
-    return fail('Unable to reach the shared store. Try again in a moment.', 500);
+    return fail(
+      error && error.status ? error.message : 'Unable to reach the shared store. Try again in a moment.',
+      error && error.status ? error.status : 500
+    );
   }
 }
