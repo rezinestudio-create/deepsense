@@ -2472,7 +2472,7 @@
     if (ordersBox) {
       const orders = Array.isArray(customerSession.orders) ? customerSession.orders : [];
       ordersBox.innerHTML = orders.length === 0
-        ? '<div class="empty-state"><p>You have no orders yet. Keys appear here only after an owner approves your payment.</p></div>'
+        ? '<div class="empty-state"><p>No orders yet — your free account is active. Claim today\'s Advent reward or browse the store. Keys appear here after an owner approves a payment.</p></div>'
         : orders.map(order => `
             <div class="customer-account-order">
               <div class="customer-account-order-head">
@@ -2797,13 +2797,86 @@
       });
     }
 
+    const signupToggle = document.getElementById('customerSignupToggle');
+    const signupForm = document.getElementById('customerSignupForm');
     const claimToggle = document.getElementById('customerClaimToggle');
     const claimForm = document.getElementById('customerClaimForm');
+
+    const SIGNUP_TOGGLE_LABEL = 'New here? Create a free account →';
+    const SIGNUP_OPEN_LABEL = 'Already have an account? Log in above';
+    const CLAIM_TOGGLE_LABEL = 'Bought before passwords? Set one up →';
+    const CLAIM_OPEN_LABEL = 'Already have a password? Log in above';
+
+    function toggleCustomerForm(form, visible) {
+      if (form) form.style.display = visible ? '' : 'none';
+    }
+
+    // Free signup - no purchase required. Creates a normal customer account
+    // that can claim Advent rewards and redeem owner grants right away.
+    if (signupToggle && signupForm) {
+      signupToggle.addEventListener('click', () => {
+        const opening = signupForm.style.display === 'none';
+        toggleCustomerForm(signupForm, opening);
+        toggleCustomerForm(claimForm, false);
+        if (claimToggle) claimToggle.textContent = CLAIM_TOGGLE_LABEL;
+        signupToggle.textContent = opening ? SIGNUP_OPEN_LABEL : SIGNUP_TOGGLE_LABEL;
+        if (opening) {
+          const emailInput = document.getElementById('customerSignupEmail');
+          if (emailInput) emailInput.focus();
+        }
+      });
+
+      signupForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const email = ((document.getElementById('customerSignupEmail') || {}).value || '').trim();
+        const password = ((document.getElementById('customerSignupPassword') || {}).value || '');
+        const confirm = ((document.getElementById('customerSignupConfirm') || {}).value || '');
+        const button = document.getElementById('customerSignupBtn');
+        accountFeedback('customerSignupFeedback', '');
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          accountFeedback('customerSignupFeedback', 'Enter a valid email address.', true);
+          return;
+        }
+        if (password.length < 8) {
+          accountFeedback('customerSignupFeedback', 'Choose a password with at least 8 characters.', true);
+          return;
+        }
+        if (password !== confirm) {
+          accountFeedback('customerSignupFeedback', 'Those passwords do not match.', true);
+          return;
+        }
+
+        if (button) {
+          button.disabled = true;
+          button.textContent = 'Creating...';
+        }
+        try {
+          const data = await customerApi('register', { email, password });
+          saveCustomerSession(data);
+          activateCustomerTab('keys');
+          signupForm.reset();
+          toggleCustomerForm(signupForm, false);
+          signupToggle.textContent = SIGNUP_TOGGLE_LABEL;
+          showToast('Free account created. Welcome to Deepsense!', '🎉');
+        } catch (error) {
+          accountFeedback('customerSignupFeedback', error.message || 'Could not create your account.', true);
+        } finally {
+          if (button) {
+            button.disabled = false;
+            button.textContent = 'Create Free Account';
+          }
+        }
+      });
+    }
+
     if (claimToggle && claimForm) {
       claimToggle.addEventListener('click', () => {
         const opening = claimForm.style.display === 'none';
-        claimForm.style.display = opening ? '' : 'none';
-        claimToggle.textContent = opening ? 'Already have a password? Log in above' : 'Bought before passwords? Set one up →';
+        toggleCustomerForm(claimForm, opening);
+        toggleCustomerForm(signupForm, false);
+        if (signupToggle) signupToggle.textContent = SIGNUP_TOGGLE_LABEL;
+        claimToggle.textContent = opening ? CLAIM_OPEN_LABEL : CLAIM_TOGGLE_LABEL;
       });
       claimForm.addEventListener('submit', async (e) => {
         e.preventDefault();

@@ -6,6 +6,7 @@ import {
   hashPassword,
   issueCustomerToken,
   json,
+  MAX_CUSTOMER_ACCOUNTS,
   mutateState,
   normalizeEmail,
   readJson,
@@ -97,6 +98,36 @@ export async function POST(request) {
         token: issueCustomerToken(email, account),
         orders: ordersFor(state, email)
       });
+    }
+
+    // Free account creation. No purchase is required: a customer can sign up
+    // with just an email and password to claim Advent rewards, use owner
+    // grants, and keep their order history in one place.
+    if (action === 'register') {
+      const email = normalizeEmail(body.email);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return fail('Enter a valid email address.', 400);
+      }
+      const password = requirePassword(body.password);
+
+      let token = null;
+      let orders = [];
+      await mutateState((state) => {
+        const accounts = sanitizeCustomerAccounts(state && state.accounts);
+        if (accounts[email]) {
+          throw httpError('An account already exists for this email. Log in instead.', 409);
+        }
+        if (Object.keys(accounts).length >= MAX_CUSTOMER_ACCOUNTS) {
+          throw httpError('Customer accounts are currently full. Contact support.', 503);
+        }
+
+        accounts[email] = createCustomerAccount(email, password);
+        token = issueCustomerToken(email, accounts[email]);
+        orders = ordersFor(state, email);
+        return { ...(state || {}), accounts };
+      });
+
+      return json({ ok: true, email, token, orders });
     }
 
     // Lets customers who bought before passwords existed claim their account

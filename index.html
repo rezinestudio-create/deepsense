@@ -59,7 +59,7 @@
 
 
         <!-- Customer Panel Button -->
-        <button class="btn btn-secondary btn-sm" id="customerPanelTrigger" title="Lookup Invoices & Purchases">
+        <button class="btn btn-secondary btn-sm" id="customerPanelTrigger" title="Log in or create a free account">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
             <circle cx="12" cy="7" r="4"></circle>
@@ -109,7 +109,7 @@
       </nav>
       <div class="mobile-actions">
         <button class="btn btn-secondary w-full" id="mobileOwnerPanelTrigger" onclick="openOwnerPortal()" style="border: 1px dashed rgba(255, 31, 56, 0.4); color: #ff475b;">Owner Console [F5]</button>
-        <button class="btn btn-secondary w-full" id="mobileCustomerPanelTrigger">Customer Panel</button>
+        <button class="btn btn-secondary w-full" id="mobileCustomerPanelTrigger">Customer Panel / Sign Up</button>
         <a href="https://discord.gg/deepsense" target="_blank" rel="noopener noreferrer" class="btn btn-discord w-full">Join Discord (discord.gg/deepsense)</a>
       </div>
     </div>
@@ -947,7 +947,7 @@
           </div>
           <div>
             <h3 class="modal-title">Customer Panel</h3>
-            <p class="modal-subtitle">Log in to see your orders, keys, and balance. Order ID lookup is still available in the other tab.</p>
+            <p class="modal-subtitle">Free account — no purchase needed. Sign up to claim daily Advent rewards, use owner grants, and keep your orders and keys in one place.</p>
           </div>
         </div>
         <button class="modal-close-btn" id="customerModalClose">&times;</button>
@@ -969,7 +969,22 @@
               <button type="submit" class="btn btn-primary" id="customerLoginBtn">Log In</button>
             </div>
             <div class="customer-login-feedback" id="customerLoginFeedback" style="display: none;"></div>
-            <button type="button" class="customer-claim-toggle" id="customerClaimToggle">Bought before passwords? Set one up &rarr;</button>
+            <div class="customer-login-links">
+              <button type="button" class="customer-claim-toggle" id="customerSignupToggle">New here? Create a free account &rarr;</button>
+              <button type="button" class="customer-claim-toggle" id="customerClaimToggle">Bought before passwords? Set one up &rarr;</button>
+            </div>
+          </form>
+
+          <form id="customerSignupForm" class="invoice-search-form customer-claim-form" style="display: none;">
+            <label style="display: block; font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 8px;">Create your free account</label>
+            <div class="order-lookup-row">
+              <input type="email" id="customerSignupEmail" placeholder="Your email address" required autocomplete="email">
+              <input type="password" id="customerSignupPassword" placeholder="Password (8+ characters)" minlength="8" maxlength="128" required autocomplete="new-password">
+              <input type="password" id="customerSignupConfirm" placeholder="Confirm password" minlength="8" maxlength="128" required autocomplete="new-password">
+              <button type="submit" class="btn btn-primary" id="customerSignupBtn">Create Free Account</button>
+            </div>
+            <span class="input-hint">No purchase required. A free account lets you claim the daily Advent rewards, redeem owner grant codes, and keep your orders and keys in one place.</span>
+            <div class="customer-login-feedback" id="customerSignupFeedback" style="display: none;"></div>
           </form>
 
           <form id="customerClaimForm" class="invoice-search-form customer-claim-form" style="display: none;">
