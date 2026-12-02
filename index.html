@@ -1660,47 +1660,33 @@
   </div>
 
   <!-- ======================================================== -->
-  <!-- SCRATCH & WIN (holiday scratch card)                     -->
+  <!-- 24-DAY ADVENT CALENDAR (login required)                  -->
   <!-- ======================================================== -->
-  <button class="spin-fab" id="spinWheelTrigger" type="button" title="Scratch for a holiday discount">
-    <span class="spin-fab-icon">&#127877;</span>
-    <span>Scratch &amp; Win</span>
+  <button class="spin-fab" id="adventTrigger" type="button" title="Open your 24-day Advent Calendar">
+    <span class="spin-fab-icon">&#127876;</span>
+    <span>Advent Calendar</span>
+    <span class="advent-fab-badge" id="adventFabBadge" hidden>!</span>
   </button>
 
-  <div class="modal-overlay wheel-overlay" id="spinWheelModal">
-    <div class="modal-container wheel-modal scratch-modal">
+  <div class="modal-overlay wheel-overlay" id="adventModal">
+    <div class="modal-container wheel-modal advent-modal">
       <div class="wheel-modal-head">
         <div>
-          <span class="wheel-eyebrow">&#127877; HOLIDAY REWARD</span>
-          <h3 class="wheel-title">Scratch to Reveal Your Gift</h3>
-          <p class="wheel-subtitle">Scratch away the red panel to reveal your guaranteed 10% off code.</p>
+          <span class="wheel-eyebrow">&#127876; DEEPSENSE ADVENT</span>
+          <h3 class="wheel-title">24 Days of Christmas Rewards</h3>
+          <p class="wheel-subtitle">Log in and open one door every day. Start at 2% off, climb to bigger discounts, and finish with a free external. Miss a day and your streak resets.</p>
         </div>
-        <button class="modal-close-btn" id="spinWheelClose" type="button" aria-label="Close">&times;</button>
+        <button class="modal-close-btn" id="adventClose" type="button" aria-label="Close">&times;</button>
       </div>
 
-      <div class="scratch-stage" id="spinWheelStage">
-        <div class="scratch-card" id="scratchCard">
-          <div class="scratch-reveal">
-            <span class="scratch-eyebrow">&#127881; 10% OFF UNLOCKED</span>
-            <strong class="scratch-key">DeepsenseChristmas10</strong>
-            <p class="scratch-hint">Use this code at checkout &mdash; we already applied it to your cart.</p>
-          </div>
-          <canvas class="scratch-canvas" id="scratchCanvas"></canvas>
-        </div>
-        <p class="scratch-progress-note" id="scratchProgressNote">Scratch the red panel to reveal your code</p>
-      </div>
-
-      <div class="wheel-result" id="spinWheelResult" aria-live="polite">
-        <div class="wheel-result-badge">&#127876; 10% OFF UNLOCKED</div>
-        <p>Use code <strong>DeepsenseChristmas10</strong> at checkout &mdash; we already applied it to your cart.</p>
-        <div class="wheel-result-actions">
-          <button class="btn btn-primary btn-sm" id="spinWheelShopBtn" type="button">Claim &amp; Shop Now</button>
-        </div>
+      <div class="advent-body">
+        <div id="adventStatus" class="advent-status"></div>
+        <div class="advent-grid" id="adventGrid"></div>
       </div>
 
       <div class="wheel-modal-foot">
-        <span class="wheel-foot-note">Guaranteed reward on every scratch</span>
-        <button class="btn btn-secondary btn-sm" id="spinWheelDismiss" type="button">Maybe later</button>
+        <span class="wheel-foot-note">Log in required &bull; 1 claim per day</span>
+        <button class="btn btn-secondary btn-sm" id="adventDismiss" type="button">Close</button>
       </div>
     </div>
   </div>

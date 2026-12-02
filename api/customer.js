@@ -1,4 +1,6 @@
 import {
+  adventStatusFor,
+  claimAdventDay,
   createCustomerAccount,
   fail,
   hashPassword,
@@ -134,6 +136,34 @@ export async function POST(request) {
       const email = verifyCustomerToken(body.token, accounts);
       if (!email) return fail('Session expired. Please log in again.', 401);
       return json({ ok: true, email, orders: ordersFor(state, email) });
+    }
+
+    // 24-day Advent Calendar. Every reward is tied to the signed-in account,
+    // so a customer cannot claim a door for someone else or skip the login.
+    if (action === 'adventStatus') {
+      const state = await readState();
+      const accounts = sanitizeCustomerAccounts(state && state.accounts);
+      const email = verifyCustomerToken(body.token, accounts);
+      if (!email) return fail('Session expired. Please log in again.', 401);
+      return json({ ok: true, status: adventStatusFor(state, email) });
+    }
+
+    if (action === 'adventClaim') {
+      let result = null;
+      await mutateState((state) => {
+        const accounts = sanitizeCustomerAccounts(state && state.accounts);
+        const email = verifyCustomerToken(body.token, accounts);
+        if (!email) throw httpError('Session expired. Please log in again.', 401);
+        result = claimAdventDay(state, email);
+        return result.state;
+      });
+
+      return json({
+        ok: true,
+        status: result.status,
+        reward: result.reward,
+        reset: result.reset
+      });
     }
 
     if (action === 'changePassword') {

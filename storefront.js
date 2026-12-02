@@ -25,6 +25,7 @@
     payments: null,
     keys: {},
     recentPurchases: [],
+    adventRewards: [],
     updatedAt: null
   };
 
@@ -403,17 +404,13 @@
     spotlightPrev: document.getElementById('spotlightPrev'),
     spotlightNext: document.getElementById('spotlightNext'),
     spotlightShuffleBtn: document.getElementById('spotlightShuffleBtn'),
-    spinWheelModal: document.getElementById('spinWheelModal'),
-    spinWheelOuter: document.getElementById('spinWheelOuter'),
-    spinWheelPegs: document.getElementById('spinWheelPegs'),
-    spinWheelPointer: document.getElementById('spinWheelPointer'),
-    spinWheelDisc: document.getElementById('spinWheelDisc'),
-    spinWheelBtn: document.getElementById('spinWheelBtn'),
-    spinWheelResult: document.getElementById('spinWheelResult'),
-    spinWheelShopBtn: document.getElementById('spinWheelShopBtn'),
-    spinWheelClose: document.getElementById('spinWheelClose'),
-    spinWheelDismiss: document.getElementById('spinWheelDismiss'),
-    spinWheelTrigger: document.getElementById('spinWheelTrigger'),
+    adventModal: document.getElementById('adventModal'),
+    adventStatus: document.getElementById('adventStatus'),
+    adventGrid: document.getElementById('adventGrid'),
+    adventClose: document.getElementById('adventClose'),
+    adventDismiss: document.getElementById('adventDismiss'),
+    adventTrigger: document.getElementById('adventTrigger'),
+    adventFabBadge: document.getElementById('adventFabBadge'),
     categoryFilters: document.getElementById('categoryFilters'),
     searchInput: document.getElementById('productSearchInput'),
     cartTrigger: document.getElementById('cartTrigger'),
@@ -472,7 +469,7 @@
     setupModals();
     setupResellerForm();
     setupSpotlight();
-    setupScratchCard();
+    setupAdventCalendar();
     setupStatusControls();
     setup3DTilt();
     loadProducts();
@@ -820,200 +817,339 @@
   }
 
   // ========================================================
-  // SCRATCH & WIN (holiday scratch card, always 10% off)
+  // 24-DAY ADVENT CALENDAR (login required, daily streak)
   // ========================================================
-  const CHRISTMAS_CODE = 'DeepsenseChristmas10';
-  let scratchRevealed = false;
-  let scratchCanvasEl = null;
-  let scratchCtx = null;
+  const adventState = {
+    status: null,
+    loading: false,
+    claiming: false,
+    error: ''
+  };
 
-  function applyScratchReward() {
-    // Never downgrade a better promo the customer already has.
-    if ((state.discountRate || 0) < 0.10) {
-      state.appliedCoupon = CHRISTMAS_CODE;
-      state.discountRate = 0.10;
+  // Public promo codes. Keep in sync with the server-side allow-list in
+  // api/order.js so the browser can never invent its own discount.
+  const BASE_COUPONS = {
+    deepsense10: 0.10,
+    deepsense5: 0.05,
+    ud2025: 0.15,
+    polofn16: 0.05,
+    claude5: 0.05,
+    claude10: 0.10
+  };
+
+  function resolvePromoCode(rawCode) {
+    const code = String(rawCode || '').trim().toLowerCase();
+    if (!code) return null;
+
+    if (BASE_COUPONS[code] != null) {
+      return { code: code.toUpperCase(), rate: BASE_COUPONS[code] };
     }
 
-    if (elements.couponInput) elements.couponInput.value = state.appliedCoupon || CHRISTMAS_CODE;
+    const match = /^advent(\d{1,2})$/.exec(code);
+    if (!match) return null;
+
+    if (!customerSession || !customerSession.token) {
+      return { error: 'Log in to your account to use an Advent Calendar reward.' };
+    }
+
+    const day = Number(match[1]);
+    const status = adventState.status;
+    const reward = status && Array.isArray(status.rewards)
+      ? status.rewards.find(item => item.day === day && item.status === 'claimed' && item.type === 'discount')
+      : null;
+
+    if (!reward) {
+      return { error: 'Claim that Advent door first. The code only works on the account that unlocked it.' };
+    }
+
+    return { code: `ADVENT${day}`, rate: reward.percent / 100 };
+  }
+
+  function applyPromo(code, rate, sourceLabel) {
+    state.appliedCoupon = code;
+    state.discountRate = rate;
+
+    if (elements.couponInput) elements.couponInput.value = code;
     if (elements.couponMessage) {
-      elements.couponMessage.textContent = `Scratch reward applied: ${state.appliedCoupon || CHRISTMAS_CODE} — ${Math.round((state.discountRate || 0.10) * 100)}% off!`;
+      elements.couponMessage.textContent = `${sourceLabel || 'Promo code'} applied: ${code} — ${Math.round(rate * 100)}% off!`;
       elements.couponMessage.className = 'coupon-msg success';
     }
 
     updateCartUI();
   }
 
-  function openSpinWheel() {
-    if (!elements.spinWheelModal) return;
-    elements.spinWheelModal.classList.add('open');
-    scratchRevealed = false;
-    if (elements.spinWheelResult) elements.spinWheelResult.classList.remove('show');
-    const note = document.getElementById('scratchProgressNote');
-    if (note) note.textContent = 'Scratch the red panel to reveal your code';
-    // Wait for the modal open animation before measuring the card.
-    window.setTimeout(initScratchCanvas, 260);
-  }
-
-  function closeSpinWheel() {
-    if (!elements.spinWheelModal) return;
-    elements.spinWheelModal.classList.remove('open');
-  }
-
-  function initScratchCanvas() {
-    const canvas = document.getElementById('scratchCanvas');
-    const card = document.getElementById('scratchCard');
-    if (!canvas || !card) return;
-    scratchCanvasEl = canvas;
-
-    const rect = card.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(rect.width * dpr);
-    canvas.height = Math.round(rect.height * dpr);
-    canvas.style.width = rect.width + 'px';
-    canvas.style.height = rect.height + 'px';
-    canvas.classList.remove('is-revealed');
-
-    scratchCtx = canvas.getContext('2d');
-    scratchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawScratchCover(scratchCtx, rect.width, rect.height);
-  }
-
-  function drawScratchCover(ctx, w, h) {
-    // Red holiday cover
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#e11d2e');
-    grad.addColorStop(0.5, '#b30f1f');
-    grad.addColorStop(1, '#8c0a16');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle diagonal stripes
-    ctx.globalAlpha = 0.06;
-    ctx.fillStyle = '#ffffff';
-    for (let x = -h; x < w; x += 30) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x + h, h);
-      ctx.lineTo(x + h + 15, h);
-      ctx.lineTo(x + 15, 0);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // Snowflake-ish dots
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-    for (let i = 0; i < 24; i++) {
-      const sx = Math.random() * w;
-      const sy = Math.random() * h;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
-      ctx.fill();
+  function adventStatusHTML() {
+    if (!customerSession || !customerSession.token) {
+      return `
+        <div class="advent-guest">
+          <span class="advent-guest-icon">&#128274;</span>
+          <div>
+            <strong>Log in to start your streak</strong>
+            <p>Rewards are tied to your Deepsense account so nobody can claim a door for you.</p>
+          </div>
+          <button class="btn btn-primary btn-sm" type="button" data-advent-login>Log In / Sign Up</button>
+        </div>
+      `;
     }
 
-    // Gift emoji + label
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-    ctx.font = '30px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('\u{1F381}', w / 2, h / 2 - 46);
-    ctx.font = '800 20px Inter, system-ui, sans-serif';
-    ctx.fillText('SCRATCH', w / 2, h / 2 - 10);
-    ctx.fillText('HERE', w / 2, h / 2 + 14);
-  }
-
-  function scratchPoint(clientX, clientY) {
-    if (!scratchCanvasEl || !scratchCtx) return;
-    const rect = scratchCanvasEl.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
-    scratchCtx.globalCompositeOperation = 'destination-out';
-    scratchCtx.beginPath();
-    scratchCtx.arc(x, y, 22, 0, Math.PI * 2);
-    scratchCtx.fill();
-  }
-
-  function scratchProgress() {
-    if (!scratchCanvasEl || !scratchCtx) return 0;
-    const data = scratchCtx.getImageData(0, 0, scratchCanvasEl.width, scratchCanvasEl.height);
-    const px = data.data;
-    let clear = 0;
-    const total = px.length / 4;
-    for (let i = 3; i < px.length; i += 4) {
-      if (px[i] === 0) clear++;
-    }
-    return clear / total;
-  }
-
-  function revealScratch() {
-    if (scratchRevealed) return;
-    scratchRevealed = true;
-    if (scratchCanvasEl) scratchCanvasEl.classList.add('is-revealed');
-    if (elements.spinWheelResult) elements.spinWheelResult.classList.add('show');
-    const note = document.getElementById('scratchProgressNote');
-    if (note) note.textContent = 'Code revealed! Claim your reward below.';
-    applyScratchReward();
-    if (typeof showToast === 'function') {
-      showToast('You unlocked 10% off! Code ' + CHRISTMAS_CODE + ' is applied to your cart.', '\u{1F384}');
-    }
-  }
-
-  function bindScratch(canvas) {
-    let scratching = false;
-
-    canvas.addEventListener('pointerdown', (e) => {
-      scratching = true;
-      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-      scratchPoint(e.clientX, e.clientY);
-    });
-
-    canvas.addEventListener('pointermove', (e) => {
-      if (!scratching) return;
-      scratchPoint(e.clientX, e.clientY);
-    });
-
-    function endScratch() {
-      if (!scratching) return;
-      scratching = false;
-      if (scratchProgress() > 0.45) revealScratch();
+    if (adventState.error) {
+      return `
+        <div class="advent-banner is-warning">
+          <span>&#9888;&#65039;</span>
+          <div><strong>Could not load your calendar.</strong><p>${escapeHtml(adventState.error)}</p></div>
+        </div>
+      `;
     }
 
-    canvas.addEventListener('pointerup', endScratch);
-    canvas.addEventListener('pointercancel', endScratch);
+    if (!adventState.status) {
+      return '<div class="advent-loading">Loading your Advent Calendar&hellip;</div>';
+    }
+
+    const status = adventState.status;
+
+    if (status.completed) {
+      const code = status.activeReward && status.activeReward.code;
+      return `
+        <div class="advent-banner is-complete">
+          <span>&#127873;</span>
+          <div>
+            <strong>Calendar complete!</strong>
+            <p>You unlocked the free external. Open a Discord ticket with your redemption code and the owner will set you up.</p>
+          </div>
+        </div>
+        ${code ? `<div class="advent-code-row"><span>Redemption code</span><strong>${escapeHtml(code)}</strong></div>` : ''}
+      `;
+    }
+
+    const next = status.nextReward;
+    const nextLabel = next ? (next.type === 'external' ? 'FREE EXTERNAL' : `${next.percent}% OFF`) : '—';
+
+    return `
+      <div class="advent-topline">
+        <div class="advent-streak">
+          <span class="advent-flame">&#128293;</span>
+          <strong>${status.streak}</strong>
+          <span>day${status.streak === 1 ? '' : 's'} in a row</span>
+        </div>
+        <div class="advent-next">
+          ${status.claimedToday ? 'Claimed today' : (status.missed ? 'Restart reward' : 'Today&rsquo;s reward')}:
+          <strong>${nextLabel}</strong>
+        </div>
+      </div>
+      ${status.missed ? `
+        <div class="advent-banner is-warning">
+          <span>&#9203;</span>
+          <div><strong>You missed a day.</strong><p>Your streak reset. Claim Day 1 today to start again.</p></div>
+        </div>
+      ` : ''}
+      ${status.claimedToday ? `
+        <div class="advent-banner is-claimed">
+          <span>&#9989;</span>
+          <div><strong>Door ${status.streak} claimed.</strong><p>Come back tomorrow for Door ${Math.min(status.streak + 1, 24)}.</p></div>
+        </div>
+      ` : ''}
+      <div class="advent-actions">
+        <button class="btn btn-primary advent-claim-btn" type="button" data-advent-claim ${(!status.canClaim || adventState.claiming) ? 'disabled' : ''}>
+          ${adventState.claiming ? 'Claiming&hellip;' : (status.claimedToday ? 'Come back tomorrow' : (status.missed ? 'Restart at Day 1' : `Claim Day ${status.nextDay}`))}
+        </button>
+        ${status.activeReward && status.activeReward.type === 'discount'
+          ? `<span class="advent-active-note">Active: <strong>${status.activeReward.percent}% OFF</strong> (${escapeHtml(status.activeReward.code)})</span>`
+          : ''}
+      </div>
+    `;
   }
 
-  function setupScratchCard() {
-    if (elements.spinWheelTrigger) {
-      elements.spinWheelTrigger.addEventListener('click', openSpinWheel);
+  function adventDoorHTML(reward, doorState) {
+    const isExternal = reward.type === 'external';
+    const label = isExternal ? 'FREE EXTERNAL' : (reward.percent ? `${reward.percent}% OFF` : '');
+    const icon = doorState === 'claimed' ? '&#10003;' : (doorState === 'today' ? (isExternal ? '&#127873;' : '&#127876;') : '&#128274;');
+    return `
+      <button class="advent-door is-${doorState}${isExternal ? ' is-grand' : ''}" type="button"
+        ${doorState === 'today' ? 'data-advent-claim' : 'disabled'}
+        aria-label="Day ${reward.day}: ${escapeHtml(label || 'Locked')}">
+        <span class="advent-door-day">${reward.day}</span>
+        <span class="advent-door-icon">${icon}</span>
+        <span class="advent-door-label">${escapeHtml(label)}</span>
+      </button>
+    `;
+  }
+
+  function adventGridHTML() {
+    if (!customerSession || !customerSession.token || !adventState.status) {
+      // Guests see the full reward ladder, but every door stays locked until
+      // they log in. The ladder comes from the public store payload.
+      const preview = Array.isArray(sharedState.adventRewards) && sharedState.adventRewards.length
+        ? sharedState.adventRewards
+        : Array.from({ length: 24 }, (_, index) => ({
+            day: index + 1,
+            type: index === 23 ? 'external' : 'discount',
+            percent: 0,
+            label: ''
+          }));
+      return preview.map(reward => adventDoorHTML(reward, 'locked')).join('');
     }
-    if (elements.spinWheelShopBtn) {
-      elements.spinWheelShopBtn.addEventListener('click', () => {
-        closeSpinWheel();
-        switchTab('products');
+    return adventState.status.rewards.map(reward => adventDoorHTML(reward, reward.status)).join('');
+  }
+
+  function renderAdventCalendar() {
+    if (!elements.adventModal) return;
+    if (elements.adventStatus) elements.adventStatus.innerHTML = adventStatusHTML();
+    if (elements.adventGrid) elements.adventGrid.innerHTML = adventGridHTML();
+    refreshAdventBadge();
+  }
+
+  function refreshAdventBadge() {
+    const badge = elements.adventFabBadge;
+    if (!badge) return;
+
+    if (!customerSession || !customerSession.token) {
+      badge.hidden = false;
+      badge.textContent = '!';
+      badge.classList.add('is-guest');
+      return;
+    }
+
+    badge.classList.remove('is-guest');
+    const status = adventState.status;
+    if (status && status.canClaim) {
+      badge.hidden = false;
+      badge.textContent = '1';
+    } else {
+      badge.hidden = true;
+    }
+  }
+
+  function openAdventCalendar() {
+    if (!elements.adventModal) return;
+    elements.adventModal.classList.add('open');
+    renderAdventCalendar();
+    if (customerSession && customerSession.token) loadAdventStatus();
+  }
+
+  function closeAdventCalendar() {
+    if (!elements.adventModal) return;
+    elements.adventModal.classList.remove('open');
+  }
+
+  async function loadAdventStatus() {
+    if (!customerSession || !customerSession.token) {
+      adventState.status = null;
+      adventState.error = '';
+      renderAdventCalendar();
+      return;
+    }
+
+    adventState.loading = true;
+    adventState.error = '';
+    try {
+      const data = await customerApi('adventStatus', { token: customerSession.token });
+      adventState.status = data.status || null;
+      syncAdventDiscount();
+    } catch (error) {
+      if (error.status === 401) {
+        clearCustomerSession();
+        adventState.status = null;
+      }
+      adventState.error = error.message || 'Try again in a moment.';
+    } finally {
+      adventState.loading = false;
+      renderAdventCalendar();
+    }
+  }
+
+  // Keeps the cart discount in step with the account's latest claimed door.
+  // A better manual coupon is never downgraded; a reset streak clears an
+  // Advent code that is no longer valid.
+  function syncAdventDiscount() {
+    const active = adventState.status && adventState.status.activeReward;
+    if (active && active.type === 'discount') {
+      const rate = active.percent / 100;
+      if ((state.discountRate || 0) < rate) {
+        applyPromo(active.code, rate, 'Advent reward');
+      }
+      return;
+    }
+
+    if (state.appliedCoupon && /^ADVENT\d+$/i.test(state.appliedCoupon)) {
+      state.appliedCoupon = null;
+      state.discountRate = 0;
+      if (elements.couponInput) elements.couponInput.value = '';
+      if (elements.couponMessage) {
+        elements.couponMessage.textContent = '';
+        elements.couponMessage.className = 'coupon-msg';
+      }
+      updateCartUI();
+    }
+  }
+
+  async function claimAdvent() {
+    if (!customerSession || !customerSession.token) {
+      closeAdventCalendar();
+      if (elements.customerPanelTrigger) elements.customerPanelTrigger.click();
+      return;
+    }
+    if (adventState.claiming) return;
+
+    const status = adventState.status;
+    if (!status || !status.canClaim) return;
+
+    adventState.claiming = true;
+    adventState.error = '';
+    renderAdventCalendar();
+
+    try {
+      const data = await customerApi('adventClaim', { token: customerSession.token });
+      adventState.status = data.status || null;
+
+      const reward = data.reward;
+      if (data.reset && typeof showToast === 'function') {
+        showToast('You missed a day, so your streak restarted at Day 1.', '&#9203;');
+      }
+
+      if (reward && reward.type === 'discount') {
+        applyPromo(reward.code, reward.percent / 100, 'Advent reward');
+        if (typeof showToast === 'function') {
+          showToast(`Door ${reward.day} opened: ${reward.percent}% off applied to your cart!`, '&#127876;');
+        }
+      } else if (reward && reward.type === 'external') {
+        if (typeof showToast === 'function') {
+          showToast('FREE EXTERNAL unlocked! Open a Discord ticket with your redemption code.', '&#127873;');
+        }
+      }
+    } catch (error) {
+      adventState.error = error.message || 'Could not claim today\'s door.';
+      if (typeof showToast === 'function') showToast(adventState.error, '&#9888;&#65039;');
+    } finally {
+      adventState.claiming = false;
+      renderAdventCalendar();
+    }
+  }
+
+  function setupAdventCalendar() {
+    if (elements.adventTrigger) elements.adventTrigger.addEventListener('click', openAdventCalendar);
+    if (elements.adventClose) elements.adventClose.addEventListener('click', closeAdventCalendar);
+    if (elements.adventDismiss) elements.adventDismiss.addEventListener('click', closeAdventCalendar);
+
+    if (elements.adventModal) {
+      elements.adventModal.addEventListener('click', (e) => {
+        if (e.target === elements.adventModal) {
+          closeAdventCalendar();
+          return;
+        }
+        if (e.target.closest('[data-advent-login]')) {
+          closeAdventCalendar();
+          if (elements.customerPanelTrigger) elements.customerPanelTrigger.click();
+          return;
+        }
+        if (e.target.closest('[data-advent-claim]')) claimAdvent();
       });
     }
-    if (elements.spinWheelClose) {
-      elements.spinWheelClose.addEventListener('click', closeSpinWheel);
-    }
-    if (elements.spinWheelDismiss) {
-      elements.spinWheelDismiss.addEventListener('click', closeSpinWheel);
-    }
-    if (elements.spinWheelModal) {
-      elements.spinWheelModal.addEventListener('click', (e) => {
-        if (e.target === elements.spinWheelModal) closeSpinWheel();
-      });
-    }
+
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeSpinWheel();
+      if (e.key === 'Escape') closeAdventCalendar();
     });
 
-    const canvas = document.getElementById('scratchCanvas');
-    if (canvas) bindScratch(canvas);
-
-    // Greet every visitor with the scratch card shortly after loading in.
-    window.setTimeout(openSpinWheel, 850);
+    refreshAdventBadge();
   }
 
     // 2. Instant catalog renderer. Data comes from the shared store when available.
@@ -1472,22 +1608,22 @@
       if (e.target === elements.cartOverlay) closeCart();
     });
 
-    // Apply Coupon Code
+    // Apply Coupon Code (public promos + account-locked Advent rewards)
     if (elements.applyCouponBtn) {
       elements.applyCouponBtn.addEventListener('click', () => {
-        const code = (elements.couponInput.value || '').trim().toLowerCase();
-        if (!code) return;
+        const rawCode = (elements.couponInput.value || '').trim();
+        if (!rawCode) return;
 
-        // Verify coupon
-        if (code === 'deepsense10' || code === 'ud2025' || code === 'deepsense5' || code === 'polofn16' || code === 'claude5' || code === 'deepsensechristmas10') {
-          state.appliedCoupon = code.toUpperCase();
-          state.discountRate = (code === 'ud2025') ? 0.15 : ((code === 'deepsense10' || code === 'deepsensechristmas10') ? 0.10 : 0.05);
-          elements.couponMessage.textContent = `Promo code "${state.appliedCoupon}" applied: ${(state.discountRate * 100).toFixed(0)}% discount!`;
-          elements.couponMessage.className = 'coupon-msg success';
-          if (typeof showToast === 'function') showToast(`Promo code applied: ${(state.discountRate * 100).toFixed(0)}% off!`);
-        } else {
-          elements.couponMessage.textContent = `Promo code "${code.toUpperCase()}" is invalid or expired.`;
+        const resolved = resolvePromoCode(rawCode);
+        if (!resolved) {
+          elements.couponMessage.textContent = `Promo code "${rawCode.toUpperCase()}" is invalid or expired.`;
           elements.couponMessage.className = 'coupon-msg error';
+        } else if (resolved.error) {
+          elements.couponMessage.textContent = resolved.error;
+          elements.couponMessage.className = 'coupon-msg error';
+        } else {
+          applyPromo(resolved.code, resolved.rate, 'Promo code');
+          if (typeof showToast === 'function') showToast(`Promo code applied: ${Math.round(resolved.rate * 100)}% off!`);
         }
         updateCartUI();
       });
@@ -1742,7 +1878,7 @@
                   <span>Delivery Email Address</span>
                   <span class="req">* Required</span>
                 </label>
-                <input type="email" id="coEmail" class="checkout-input" placeholder="e.g. your-email@gmail.com" required autocomplete="email">
+                <input type="email" id="coEmail" class="checkout-input" placeholder="e.g. your-email@gmail.com" required autocomplete="email" value="${customerSession && customerSession.email ? escapeHtml(customerSession.email) : ''}">
                 <span class="checkout-hint">Your private license key, loader download link, and setup guide will be dispatched here.</span>
               </div>
 
@@ -1961,21 +2097,25 @@
 
       if (couponBtn && couponInput) {
         couponBtn.addEventListener('click', () => {
-          const code = couponInput.value.trim().toLowerCase();
-          if (!code) return;
+          const rawCode = couponInput.value.trim();
+          if (!rawCode) return;
 
-          if (code === 'deepsense10' || code === 'ud2025' || code === 'deepsense5' || code === 'polofn16' || code === 'claude5' || code === 'claude10') {
-            appliedCouponCode = code.toUpperCase();
-            currentDiscountRate = (code === 'ud2025') ? 0.15 : ((code === 'deepsense10' || code === 'claude10') ? 0.10 : 0.05);
+          const resolved = resolvePromoCode(rawCode);
+          if (!resolved) {
+            couponFeedback.style.color = '#ef4444';
+            couponFeedback.textContent = 'Invalid or expired promotional code.';
+          } else if (resolved.error) {
+            couponFeedback.style.color = '#ef4444';
+            couponFeedback.textContent = resolved.error;
+          } else {
+            appliedCouponCode = resolved.code;
+            currentDiscountRate = resolved.rate;
             state.appliedCoupon = appliedCouponCode;
             state.discountRate = currentDiscountRate;
             couponFeedback.style.color = '#10b981';
-            couponFeedback.textContent = `Promo code "${appliedCouponCode}" applied (${(currentDiscountRate * 100).toFixed(0)}% off)!`;
-            if (typeof showToast === 'function') showToast(`Promo code applied: ${(currentDiscountRate * 100).toFixed(0)}% off!`);
+            couponFeedback.textContent = `Promo code "${appliedCouponCode}" applied (${Math.round(currentDiscountRate * 100)}% off)!`;
+            if (typeof showToast === 'function') showToast(`Promo code applied: ${Math.round(currentDiscountRate * 100)}% off!`);
             renderCheckoutView();
-          } else {
-            couponFeedback.style.color = '#ef4444';
-            couponFeedback.textContent = `Invalid or expired promotional code.`;
           }
         });
       }
@@ -3150,22 +3290,31 @@
   // Customer account sessions live only for this browser tab. Only a signed
   // token is kept in sessionStorage - never a password or password hash.
   function saveCustomerSession(data) {
+    const incoming = data && typeof data === 'object' ? data : {};
+    // The session endpoint confirms an existing token but does not re-issue it.
+    // Keep the current token so a page refresh does not log the customer out.
+    const token = incoming.token || (customerSession && customerSession.token) || '';
     customerSession = {
-      email: data.email || '',
-      token: data.token || '',
-      orders: Array.isArray(data.orders) ? data.orders : []
+      email: incoming.email || '',
+      token,
+      orders: Array.isArray(incoming.orders) ? incoming.orders : []
     };
     try {
       if (customerSession.token) sessionStorage.setItem(CUSTOMER_TOKEN_KEY, customerSession.token);
       else sessionStorage.removeItem(CUSTOMER_TOKEN_KEY);
     } catch {}
     renderCustomerAccount();
+    // Pull the account's Advent progress as soon as the customer signs in.
+    loadAdventStatus();
   }
 
   function clearCustomerSession() {
     customerSession = null;
+    adventState.status = null;
+    adventState.error = '';
     try { sessionStorage.removeItem(CUSTOMER_TOKEN_KEY); } catch {}
     renderCustomerAccount();
+    renderAdventCalendar();
   }
 
   async function customerApi(action, extra = {}) {
@@ -3199,7 +3348,9 @@
     if (!token) return;
     try {
       const data = await customerApi('session', { token });
-      saveCustomerSession(data);
+      // The endpoint confirms the token but does not send it back, so carry it
+      // forward explicitly; otherwise a refresh would log the customer out.
+      saveCustomerSession({ ...data, token });
       activateCustomerTab('keys');
     } catch {
       clearCustomerSession();
@@ -3277,6 +3428,7 @@
       sharedState.payments = Array.isArray(data.payments) ? data.payments : null;
       sharedState.keys = {};
       sharedState.recentPurchases = Array.isArray(data.recentPurchases) ? data.recentPurchases : [];
+      sharedState.adventRewards = Array.isArray(data.adventRewards) ? data.adventRewards : [];
       sharedState.updatedAt = data.updatedAt || null;
       loadProducts();
       renderJustBought();

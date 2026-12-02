@@ -1,4 +1,5 @@
 import {
+  couponDiscountFor,
   createCustomerAccount,
   DEFAULT_PAYMENT_METHODS,
   fail,
@@ -150,10 +151,12 @@ function validateCreate(body, state) {
     );
   }
 
-  const discountRateRaw = Number(body.discountRate);
-  const discountRate = Number.isFinite(discountRateRaw)
-    ? Math.min(1, Math.max(0, discountRateRaw))
-    : 0;
+  // Discounts are resolved on the server so a browser cannot invent its own
+  // percentage. Advent rewards are only valid on the account that claimed them.
+  const coupon = text(body.coupon, 40).toUpperCase();
+  const discount = couponDiscountFor(state, email, coupon);
+  const discountRate = discount.rate;
+
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const total = Math.max(0, subtotal - subtotal * discountRate);
 
@@ -168,7 +171,7 @@ function validateCreate(body, state) {
     subtotal: Math.round(subtotal * 100) / 100,
     discountRate,
     total: Math.round(total * 100) / 100,
-    coupon: text(body.coupon, 40).toUpperCase(),
+    coupon,
     status: 'pending',
     createdAt: new Date().toISOString(),
     verifiedAt: null,
